@@ -184,11 +184,11 @@ def test_zipped_cgm_is_flattened_to_named_xml_files():
                                                               "B_TP.xml": b"<tp/>", "CGM_SV.xml": b"<sv/>"}
 
 
-def test_cached_tableviews_are_computed_once_per_type(make_triplets):
+def test_cached_tableviews_are_computed_once_per_type(make_triplets, monkeypatch):
     network = make_triplets([("t1", "Type", "Terminal"), ("t1", "Terminal.ConnectivityNode", "cn1"),
                              ("cn1", "Type", "ConnectivityNode")])
-    compute = mock.Mock(wraps=network.type_tableview)
-    network.type_tableview = compute
+    compute = mock.create_autospec(type(network).type_tableview, side_effect=type(network).type_tableview)
+    monkeypatch.setattr(type(network), "type_tableview", compute)
     network = cache_tableviews(network)
 
     first = network.type_tableview("Terminal")
