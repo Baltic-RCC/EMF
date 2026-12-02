@@ -105,7 +105,7 @@ OPENLOADFLOW_DEFAULT = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX,  # cim:PowerFlowSettings.slackDistributionKind
     dc_use_transformer_ratio=True,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.MAIN,  # ALL / MAIN - defines islands to be solved
+    component_mode=pypowsybl._pypowsybl.ComponentMode.MAIN_CONNECTED,  # ALL_CONNECTED / MAIN_CONNECTED - defines islands to be solved
     dc_power_factor=1.0,
     provider_parameters=OPENLOADFLOW_DEFAULT_PROVIDER,
 )
@@ -282,7 +282,7 @@ IGM_VALIDATION = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_GENERATION_PARTICIPATION_FACTOR,  #cim:PowerFlowSettings.slackDistributionKind cim:SlackDistributionKind.generationDistributionParticipationFactor
     dc_use_transformer_ratio=None,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=IGM_VALIDATION_PROVIDER,
 )
 
@@ -299,7 +299,7 @@ EU_DEFAULT = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_GENERATION_REMAINING_MARGIN,  #cim:PowerFlowSettings.slackDistributionKind cim:SlackDistributionKind.generationDistributionActivePowerAndVoltageNodesOnly
     dc_use_transformer_ratio=True,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=EU_DEFAULT_PROVIDER,
     dc_power_factor=1.0,
 )
@@ -317,7 +317,7 @@ EU_RELAXED = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD,
     dc_use_transformer_ratio=True,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=EU_RELAXED_PROVIDER,
     dc_power_factor=1.0,
 )
@@ -336,7 +336,7 @@ BA_DEFAULT = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX,  #cim:PowerFlowSettings.slackDistributionKind cim:SlackDistributionKind.generationDistributionActivePowerAndVoltageNodesOnly
     dc_use_transformer_ratio=None,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=BA_DEFAULT_PROVIDER,
 )
 
@@ -353,7 +353,7 @@ BA_RELAXED_1 = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX,  #cim:PowerFlowSettings.slackDistributionKind cim:SlackDistributionKind.generationDistributionActivePowerAndVoltageNodesOnly
     dc_use_transformer_ratio=None,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=BA_RELAXED_1_PROVIDER,
 )
 
@@ -370,6 +370,6 @@ BA_RELAXED_2 = pypowsybl.loadflow.Parameters(
     balance_type=pypowsybl._pypowsybl.BalanceType.PROPORTIONAL_TO_CONFORM_LOAD,  #cim:PowerFlowSettings.slackDistributionKind cim:SlackDistributionKind.generationDistributionActivePowerAndVoltageNodesOnly
     dc_use_transformer_ratio=None,
     countries_to_balance=None,
-    connected_component_mode=pypowsybl._pypowsybl.ConnectedComponentMode.ALL,
+    component_mode=pypowsybl._pypowsybl.ComponentMode.ALL_CONNECTED,
     provider_parameters=BA_RELAXED_2_PROVIDER,
 )
