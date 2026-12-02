@@ -261,7 +261,7 @@ def test_scale_balance_ignores_islands_with_too_few_buses(scalable_microgrid):
     network.create_buses(id="ISLAND-B", voltage_level_id="ISLAND-VL")
     network.create_loads(id="ISLAND-L", voltage_level_id="ISLAND-VL", bus_id="ISLAND-B", p0=10.0, q0=2.0)
     network.create_generators(id="ISLAND-G", voltage_level_id="ISLAND-VL", bus_id="ISLAND-B", target_p=10.0,
-                              target_v=110.0, voltage_regulator_on=True, min_p=0.0, max_p=50.0)
+                              local_target_v=110.0, regulating=True, regulation_mode="VOLTAGE", min_p=0.0, max_p=50.0)
     network.create_extensions("detail", id="ISLAND-L", fixed_p0=0.0, variable_p0=10.0, fixed_q0=0.0, variable_q0=2.0)
 
     model = scaler.scale_balance(model, [BE_IMPORTS_285, NL_EXPORTS_285], [FOREIGN_HVDC_SCHEDULE], debug=False)

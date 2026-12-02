@@ -116,7 +116,7 @@ def get_network_elements(network: pypowsybl.network,
 
 
 def get_slack_generators(network: pypowsybl.network):
-    slack_terminals = network.get_extension('slackTerminal')
+    slack_terminals = network.get_extensions('slackTerminal')
     slack_generators = get_network_elements(network=network,
                                             element_type=pypowsybl.network.ElementType.GENERATOR,
                                             all_attributes=True,

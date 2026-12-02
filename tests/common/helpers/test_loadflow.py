@@ -105,7 +105,7 @@ def test_igms_are_loaded_as_one_merged_network(microgrid_be_igm, microgrid_nl_ig
     network = load_network_model([microgrid_be_igm, microgrid_nl_igm, microgrid_boundary])
 
     assert len(network.get_sub_networks()) == 2
-    assert not network.get_tie_lines().empty
+    assert not network.get_tie_lines(attributes=["name"]).empty
 
 
 # --- element getters
@@ -139,7 +139,7 @@ def test_network_elements_reuse_given_voltage_levels_and_substations(micro_grid_
 
 @pytest.mark.pypowsybl
 def test_network_elements_pass_filters_to_pypowsybl(micro_grid_be):
-    generator_id = micro_grid_be.get_generators().index[0]
+    generator_id = micro_grid_be.get_generators(attributes=["name"]).index[0]
 
     generators = get_network_elements(micro_grid_be, pp.network.ElementType.GENERATOR, id=[generator_id])
 

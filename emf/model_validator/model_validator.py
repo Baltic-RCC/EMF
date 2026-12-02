@@ -117,7 +117,7 @@ class PostLFValidator:
         _status = {}
         for validation in validations:
             validation_type = getattr(pp._pypowsybl.ValidationType, validation)
-            if validation == 'SHUNTS' and (self.network.get_shunt_compensators()['model_type'] == 'NON_LINEAR').any():
+            if validation == 'SHUNTS' and (self.network.get_shunt_compensators(attributes=['model_type'])['model_type'] == 'NON_LINEAR').any():
                 logger.info(f"Skipping {validation_type} validation: non-linear shunts not supported by pypowsybl")
                 continue
             logger.info(f"Running validation: {validation_type}")
