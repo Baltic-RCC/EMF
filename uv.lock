@@ -395,7 +395,7 @@ requires-dist = [
     { name = "pika" },
     { name = "polars", specifier = ">=1.17.1" },
     { name = "pyarrow", specifier = ">=25.0.1,<26" },
-    { name = "pypowsybl", specifier = "==1.17.0" },
+    { name = "pypowsybl", specifier = "==1.17.1" },
     { name = "pytz" },
     { name = "requests" },
     { name = "saxonche" },
@@ -897,7 +897,7 @@ wheels = [
 
 [[package]]
 name = "pypowsybl"
-version = "1.17.0"
+version = "1.17.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "networkx" },
@@ -906,22 +906,22 @@ dependencies = [
     { name = "prettytable" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/6f/a8c147c98c1f6df90113a100133b88fa54206002a43d220068a572e137d9/pypowsybl-1.17.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:2183e969e3dd9d60a1446fb925a1ca26926f74ceaaa0e84c90eac635228a0e64", size = 58085209, upload-time = "2026-11-23T16:06:45.48Z" },
-    { url = "https://files.pythonhosted.org/packages/17/06/14f7da804d91d2bc0daf363772f2ee5aaba9d650276afc94a22e0c852e21/pypowsybl-1.17.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:d58d53ed45246576c1e0cc4fc7054eb9c4c38150cab76ca3065b0134791a0c33", size = 62069790, upload-time = "2026-11-23T16:07:04.59Z" },
-    { url = "https://files.pythonhosted.org/packages/05/a5/1a906e918143ee3afb7f8c26408057a3a68b09a2dc6309798eacfb473c15/pypowsybl-1.17.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:71f3a12fd93e352bba00e9f78a4d8588028ab1c040f1df589ec7d96d39f75e40", size = 69421674, upload-time = "2026-11-23T16:07:27.607Z" },
-    { url = "https://files.pythonhosted.org/packages/e8/58/fbadeb6b32b4a5e3499bdbd723a993c947d0e386c6fc2c57246f59ddab39/pypowsybl-1.17.0-cp311-cp311-win_amd64.whl", hash = "sha256:b14604f63974b6081d42a7996aee2b6ed2f5b3bc4d1949f5c7acb91fba83ba15", size = 54875196, upload-time = "2026-11-23T16:07:53.702Z" },
-    { url = "https://files.pythonhosted.org/packages/82/b1/ab80d5f7e532ba51a6119548ccba63cb3be73d4191a13d8a7c5a7eb20446/pypowsybl-1.17.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:5f3d43f8230a7b60ce9b69b9a34598c5cdcb96321cdefbea15bd8be96b6860f4", size = 58089663, upload-time = "2026-11-23T16:06:49.525Z" },
-    { url = "https://files.pythonhosted.org/packages/86/cc/f1913b212c682b2aa3dd89d14b7c15fbeb31ce10bf87c14e94b36874372a/pypowsybl-1.17.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fea364d55a4116cda9eec1bec09faa88f266d0978571697dc975722a8267f2b3", size = 62073864, upload-time = "2026-11-23T16:07:08.825Z" },
-    { url = "https://files.pythonhosted.org/packages/57/0d/bf1e6a057d5953e631b89569c5c5b6d468e9b387a78b1634fba27313b141/pypowsybl-1.17.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0aa3819520720e25e24192b3f697abb5f0d65c768c10bdcb8c70b98e9915bb04", size = 69433149, upload-time = "2026-11-23T16:07:33.462Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/81/b8deaa4f3208a6e370441109011440122f742001096fef46d8ae823e256b/pypowsybl-1.17.0-cp312-cp312-win_amd64.whl", hash = "sha256:b4fd312785193129bbd07762c3cfe5afb071d4b65b64db7985738892c63a22a4", size = 54876331, upload-time = "2026-11-23T16:07:57.786Z" },
-    { url = "https://files.pythonhosted.org/packages/be/a8/ef838ab77a55847cbba1b16dad396aba96226142548397b7821925ace584/pypowsybl-1.17.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:b545126b47baf6600e49b90ae5e800d6200245086a13b8e4e15291e9b92390ec", size = 58089688, upload-time = "2026-11-23T16:06:52.984Z" },
-    { url = "https://files.pythonhosted.org/packages/dc/10/d4c810704127ba4bcd479ae7643d47272762b0654fd386e5b0f92d30a9c2/pypowsybl-1.17.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1e28add6306a9c4baa86ecb26c8d0071de985d8c1def8e23e85f45bc1f81d9e8", size = 62073770, upload-time = "2026-11-23T16:07:12.957Z" },
-    { url = "https://files.pythonhosted.org/packages/00/65/11f0906e8579412cfa5c6f31cbf3c7a3aea4fcdb7cffaaf9ccc291a8f8fb/pypowsybl-1.17.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9193d2698c731eb161f08a11e346bae304e276a0438f40ae802f0cbcafe95cc6", size = 69433349, upload-time = "2026-11-23T16:07:38.932Z" },
-    { url = "https://files.pythonhosted.org/packages/b4/0d/a9b083d162d47ecfa22c08e5e0bc11ad11dbdbfb1db6e2eed0431ef574ed/pypowsybl-1.17.0-cp313-cp313-win_amd64.whl", hash = "sha256:b087791479ea7c41da794c51c317ec27e37acbe8f92a5fb109853a45592d0533", size = 54876359, upload-time = "2026-11-23T16:08:01.692Z" },
-    { url = "https://files.pythonhosted.org/packages/00/7e/65642d44604f335f95c0caabaa82d9246c171609c233af1d17f0780758d2/pypowsybl-1.17.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:d175698cb00d1d394eccd0e62ed5c51bf71d1f5c2f545730ee42d420038d1e86", size = 58091210, upload-time = "2026-11-23T16:06:56.702Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/9b/908dec0bd158b5c681cfc066e10fa3c15ce0d48d9bd4bb621b493eb0cbdc/pypowsybl-1.17.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a891c9041ed1d1317c5741266f54897437ab383538c48ff7faa4665ea37b1ba1", size = 62076223, upload-time = "2026-11-23T16:07:17.239Z" },
-    { url = "https://files.pythonhosted.org/packages/0e/2a/c9d7cc586b76c6ab2c0f40405483a1fa97b84cf50bc1936a16fe744c0ae9/pypowsybl-1.17.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:27657edc48402ebe69d62189914f71ca6af62b4e6172311f2f748f46275c7ec8", size = 69433816, upload-time = "2026-11-23T16:07:44.582Z" },
-    { url = "https://files.pythonhosted.org/packages/34/55/dd5ccb1a413d0da5b40e992c075a5e0b9b319b2e745184d2f8c39590f2d1/pypowsybl-1.17.0-cp314-cp314-win_amd64.whl", hash = "sha256:5ae4e010825161a7161d84f52db961e968f29847e79fee8b896d199465091b4e", size = 56594127, upload-time = "2026-11-23T16:08:05.565Z" },
+    { url = "https://files.pythonhosted.org/packages/36/af/b64cce2602dbda5dcfe62d6e82bc91c5dce43fb62c7b774072c85d70390b/pypowsybl-1.17.1-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:f6ce3277712c6605828897ec5049e211c89e01e930942659aeddd4b9d0712089", size = 57924089, upload-time = "2026-11-30T15:14:11.338Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/20/e33a11a979e74d209e00fdede2cd86f5e62e05d35703d4f4114877d95607/pypowsybl-1.17.1-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:7367219ddf8c01073d5a981f779f401c5ab7270dbca5e9525ae1052488e306ff", size = 62024946, upload-time = "2026-11-30T15:14:32.832Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/06/bbacef317a6aa90bdfda0793626a35cc87b6775d4e33eb8081666b2d0914/pypowsybl-1.17.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9d2b1c180ccb859d0b02b1be895b59f1d9e6f0be36ea3f011964e2c2d5bc61c9", size = 69331913, upload-time = "2026-11-30T15:14:57.64Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/ff/78f8bfbb7cf4fd185ae3358d97e6cd48396d45436f9dbffcc911a3196d6d/pypowsybl-1.17.1-cp311-cp311-win_amd64.whl", hash = "sha256:458aaa73beb2442af026ab45070d5ce012867a318009a764206a8fd087ddfae9", size = 54964567, upload-time = "2026-11-30T15:15:20.108Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/c0/cff10aadaceed73609aaad274090b174492060c5eea82f5adb9004add86f/pypowsybl-1.17.1-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:0adfd3c419da15d8c758b1c07b4c80bf569d325559281ec87cb2a3a078b3876e", size = 57928540, upload-time = "2026-11-30T15:14:15.536Z" },
+    { url = "https://files.pythonhosted.org/packages/33/73/7643fc39dd682eb548139a8d743d6c2bc42441dd1279c7f3e289e0edbf3c/pypowsybl-1.17.1-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:790c63680a58c2dba642835b43ee6444105bd47615fbc37e185ed22153e093e2", size = 62029020, upload-time = "2026-11-30T15:14:37.698Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/f4/985eff7619de99d7f7ccecc3b5e65024767c35607fb28626c561b243a024/pypowsybl-1.17.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9b771729830e83240dc4dcb312ea107981c5075b097a507fc20fba9ce57ed96f", size = 69343388, upload-time = "2026-11-30T15:15:02.741Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/4d/6bd241d733cbf7366f0bec92c0e46d2a6aab1e4310ccf7abafc5397de82a/pypowsybl-1.17.1-cp312-cp312-win_amd64.whl", hash = "sha256:b69df9220c4550388dd25b07e88cbfeaf7ef63c1293af4deaa8d107f798332cf", size = 54965701, upload-time = "2026-11-30T15:15:24.682Z" },
+    { url = "https://files.pythonhosted.org/packages/03/c3/1e029ce500cfe3a356772ef24ff314aea398be6fd7f48d95020b698c7530/pypowsybl-1.17.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:56f42d74fa2523e2e39a2483e6f97999347fc82fad571e1869aa5b8c334696a1", size = 57928565, upload-time = "2026-11-30T15:14:19.469Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/b4/e6783cdbce2e89b475040b5a8119596fe8e1016f49c72ef67733d21b7082/pypowsybl-1.17.1-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6f0a4792053fc844b0ce2300d6ca3f82befc8e2ecb6344b8996da2b943844b31", size = 62028926, upload-time = "2026-11-30T15:14:42.348Z" },
+    { url = "https://files.pythonhosted.org/packages/66/e6/9fa146e64d86a927d653084f94a1a6f2f1299d42acf2f63f13b44aff5d5c/pypowsybl-1.17.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:26958aed80415fa4485ccc9b8a1ac9030435215ec769d7f5c4a0c5dddc873b2a", size = 69343588, upload-time = "2026-11-30T15:15:07.373Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/a1/ce351ddf3c82249529b156dad0b6c1846ed855b8719d45bb34d6cd7a717d/pypowsybl-1.17.1-cp313-cp313-win_amd64.whl", hash = "sha256:2dfa4e8f7a21fb331f3bbb5ce7b8cb06a18ca3b07f8294a69bca9091ab32be63", size = 54965733, upload-time = "2026-11-30T15:15:29.252Z" },
+    { url = "https://files.pythonhosted.org/packages/25/5a/081a8179be4617afc12cd62837cd2c805a77b719a32bab76846780901a02/pypowsybl-1.17.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:034f2334249a5a2c3497182c3636c94d7d5eb904cd430db308742106e9f14b4e", size = 57930087, upload-time = "2026-11-30T15:14:23.756Z" },
+    { url = "https://files.pythonhosted.org/packages/40/ec/9f66ccb8a0654d915caa411483bc408c59d8e420457a7978b805b04cfb5d/pypowsybl-1.17.1-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:9fe98adcddd6be96743071d99d009f75480eced38ef86f9fab575199f02d2363", size = 62031380, upload-time = "2026-11-30T15:14:47.202Z" },
+    { url = "https://files.pythonhosted.org/packages/19/ba/bc7deb53096d11f6047b756a92ec8881316ad0f6d2f7d32a23c939469fb2/pypowsybl-1.17.1-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:62aec8eb58fc125f0f6268367829e6b0a02de7ba34d72201ff0210f0c3b99f54", size = 69344056, upload-time = "2026-11-30T15:15:11.887Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/17/cd49b4baa0678a9ee6e64241863110c91afc9ec0a690fc6c769ad42d3835/pypowsybl-1.17.1-cp314-cp314-win_amd64.whl", hash = "sha256:eb264e8bc6c5a718f57ed655200660619ab39f8aa4c98e6762e8c6e1d7ba1164", size = 56674287, upload-time = "2026-11-30T15:15:33.618Z" },
 ]
 
 [[package]]
