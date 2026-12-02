@@ -172,6 +172,8 @@ class TemporaryPreMergeModifications:
         modified_header = triplets.cgmes_tools.update_FullModel_from_filename(header)
         new_rows = modified_header.join(header.with_columns(pl.col(['KEY', 'INSTANCE_ID']).cast(pl.Utf8)),
                                         on=['ID', 'KEY', 'INSTANCE_ID'], how='anti')
+        # Other keys parsed from the file name are not in the CGMES 2.4.15 header schema and are dropped at export
+        new_rows = new_rows.filter(pl.col('KEY').is_in(['Model.scenarioTime', 'Model.version']))
         if not new_rows.is_empty():
             new_rows = new_rows.select(self.network.columns).cast(self.network.schema)
             # Exact duplicate triplets are dropped as well
@@ -292,20 +294,23 @@ class HandlerModelsValidator:
                 logger.error(f"Models validator failed with exception: {error}", exc_info=True)
                 continue
 
-            # Apply pre-processing modification to models and store in Minio
+            # Apply pre-processing modification to models and store modified models in Minio
             try:
                 pre_merge_modification = TemporaryPreMergeModifications(network=network_triplets_pl,
                                                                         tso=opdm_object["pmd:TSO"])
                 network_triplets = pre_merge_modification.run_pre_process_modifications()
-                cgmes_modified_model = export_to_cgmes_zip([network_triplets.to_pandas(use_pyarrow_extension_array=True)])
-                for component in opdm_object['opde:Component']:
-                    # Map exported modified file with initial inside opdm object
-                    cgmes_file = [i for i in cgmes_modified_model if i.name == component['opdm:Profile']['pmd:fileName']][0]
-                    cgmes_file.name = component['opdm:Profile']['pmd:content-reference'].replace('//', '/')
-                    logger.info(f"Uploading modified model content to Minio: {cgmes_file.name}")
-                    self.minio_service.upload_object(file_path_or_file_object=cgmes_file,
-                                                     bucket_name=opdm_object['minio-bucket'],
-                                                     tags={"state": "modified"})
+                if any(pre_merge_modification.report['modification'].values()):
+                    cgmes_modified_model = export_to_cgmes_zip([network_triplets.to_pandas(use_pyarrow_extension_array=True)])
+                    for component in opdm_object['opde:Component']:
+                        # Map exported modified file with initial inside opdm object
+                        cgmes_file = [i for i in cgmes_modified_model if i.name == component['opdm:Profile']['pmd:fileName']][0]
+                        cgmes_file.name = component['opdm:Profile']['pmd:content-reference'].replace('//', '/')
+                        logger.info(f"Uploading modified model content to Minio: {cgmes_file.name}")
+                        self.minio_service.upload_object(file_path_or_file_object=cgmes_file,
+                                                         bucket_name=opdm_object['minio-bucket'],
+                                                         tags={"state": "modified"})
+                else:
+                    logger.info(f"No pre-merge modifications applied, Minio content not updated: {opdm_object['pmd:content-reference']}")
                 report.update(pre_merge_modification.report)
             except Exception as error:
                 logger.error(f"Pre-merge modification of model failed: {error}", exc_info=True)
