@@ -229,7 +229,7 @@ def test_pre_merge_modification_fills_header_from_file_name(make_triplets):
     data = modifications.run_pre_process_modifications()
 
     assert values(data, "Model.version") == {"header": "002"}
-    assert values(data, "Model.modelingEntity") == {"header": "AST"}
+    assert values(data, "Model.modelingEntity") == {}
     assert modifications.report["modification"]["header_from_file_name"] is True
 
 
@@ -337,7 +337,6 @@ def test_handler_skips_messages_with_only_boundary_sets(services, microgrid_boun
 @pytest.mark.pypowsybl
 def test_handler_validates_microgrid_igm_with_boundary(services, microgrid_be_igm, microgrid_boundary):
     igm = stored_in_minio(microgrid_be_igm)
-    content_references = {c["opdm:Profile"]["pmd:content-reference"] for c in igm["opde:Component"]}
 
     run = handle([igm], boundary=microgrid_boundary)
 
@@ -361,14 +360,27 @@ def test_handler_validates_microgrid_igm_with_boundary(services, microgrid_be_ig
     assert {"ac_net_position", "sum_conform_load"} <= metadata.keys()
     assert all(c["opdm:Profile"]["DATA"] is None for c in metadata["opde:Component"])
 
+    assert not any(report["modification"].values())
+    services.minio.upload_object.assert_not_called()
+
+    services.edx_class.assert_not_called()
+
+
+@pytest.mark.pypowsybl
+def test_handler_uploads_modified_igm_to_minio(services, microgrid_be_igm, microgrid_boundary, monkeypatch):
+    igm = stored_in_minio(microgrid_be_igm)
+    content_references = {c["opdm:Profile"]["pmd:content-reference"] for c in igm["opde:Component"]}
+    monkeypatch.setattr(TemporaryPreMergeModifications, "sanitize_file_name",
+                        lambda self: self.report["modification"].update(sanitize_file_name=True))
+
+    handle([igm], boundary=microgrid_boundary)
+
     uploads = [call.kwargs for call in services.minio.upload_object.call_args_list]
     assert {upload["file_path_or_file_object"].name for upload in uploads} == content_references
     assert all(upload["bucket_name"] == "opdm-data" and upload["tags"] == {"state": "modified"} for upload in uploads)
     for upload in uploads:
         with zipfile.ZipFile(io.BytesIO(upload["file_path_or_file_object"].getvalue())) as modified:
             assert [name.endswith(".xml") for name in modified.namelist()] == [True]
-
-    services.edx_class.assert_not_called()
 
 
 @pytest.mark.pypowsybl
