@@ -56,7 +56,7 @@ class HandlerModelsFromBytesIO:
 
         message_content = BytesIO(message)
         message_content.name = 'unknown.zip'
-        rdfxml_files = triplets.rdf_parser.find_all_xml([message_content])
+        rdfxml_files = triplets.parser.find_all_xml([message_content])
 
         # Repackage to form of zip(xml)
         rdfzip_files = []
