@@ -254,7 +254,7 @@ def update_merged_model_sv(sv_data: bytes, opdm_object_meta: dict):
     sv_data = update_header_from_opdm_object(data=sv_data, opdm_object=opdm_object_meta)
 
     # Update file name at 'label' key
-    sv_data.set_VALUE_at_KEY(key='label', value=filename_from_opdm_metadata(opdm_object_meta, file_type="xml"))
+    sv_data.set_value_at_key(key='label', value=filename_from_opdm_metadata(opdm_object_meta, file_type="xml"))
 
     sv_data = triplets.cgmes_tools.update_FullModel_from_filename(sv_data)
 
@@ -301,7 +301,7 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
     ssh_data = load_ssh(ssh_file_data)
 
     # Update SSH Model.scenarioTime
-    ssh_data.set_VALUE_at_KEY('Model.scenarioTime', opdm_object_meta['pmd:scenarioDate'])
+    ssh_data.set_value_at_key('Model.scenarioTime', opdm_object_meta['pmd:scenarioDate'])
 
     # Load full original data to fix issues
     # data = load_opdm_data(original_models)
@@ -372,10 +372,10 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
             source_data = source_data.merge(terminals, left_on=terminal_reference, right_on='ID')
             # logger.debug(f"Added Terminals to {update ['from_class']}")
 
-        ssh_data = ssh_data.update_triplet_from_triplet(source_data.rename(columns={
+        ssh_data = ssh_data.update_triplets_from_triplets(source_data.rename(columns={
             update['from_ID']: 'ID',
             update['from_attribute']: update['to_attribute']}
-        )[['ID', update['to_attribute']]].set_index('ID').tableview_to_triplet(), add=False)
+        )[['ID', update['to_attribute']]].set_index('ID').tableview_to_triplets(), add=False)
 
     # Generate new UUID for updated SSH
     updated_ssh_id_map = {}
@@ -394,7 +394,7 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
     ssh_supersedes_data = pd.DataFrame(
         [{"ID": item[1], "KEY": "Model.Supersedes", "VALUE": item[0]} for item in updated_ssh_id_map.items()])
     ssh_supersedes_data['INSTANCE_ID'] = ssh_data.query("KEY == 'Type'").merge(ssh_supersedes_data.ID)['INSTANCE_ID']
-    ssh_data = ssh_data.update_triplet_from_triplet(ssh_supersedes_data)
+    ssh_data = ssh_data.update_triplets_from_triplets(ssh_supersedes_data)
 
     # Update SSH metadata
     ssh_data = update_header_from_opdm_object(ssh_data, opdm_object_meta)
