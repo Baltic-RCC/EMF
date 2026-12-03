@@ -764,9 +764,6 @@ def test_post_processing_steps_follow_configuration(solved_microgrid, additional
 
 
 @pytest.mark.pypowsybl
-@pytest.mark.xfail(strict=True, raises=AttributeError,
-                   reason="check_net_interchanges calls .rename on type_tableview() == None when models have no "
-                          "ControlArea, the caller only catches KeyError/ColumnNotFoundError")
 def test_post_processing_skips_net_interchange_check_for_models_without_control_area(solved_microgrid):
     sv_data, ssh_data, _ = post_processing.run_post_merge_processing(
         input_models=solved_microgrid.input_models, exported_model=_exported_model(solved_microgrid),
