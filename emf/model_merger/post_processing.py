@@ -612,7 +612,12 @@ def check_net_interchanges(cgm_sv_data: pl.DataFrame, cgm_ssh_data: pl.DataFrame
     wanted = ["ControlArea.netInterchange", "ControlArea.pTolerance",
               "IdentifiedObject.energyIdentCodeEic", "IdentifiedObject.name"]
 
-    control_areas = original_models.triplets.type_tableview("ControlArea").rename({"ID": "ControlArea"})
+    control_areas = original_models.triplets.type_tableview("ControlArea")
+    tie_flows = original_models.triplets.type_tableview("TieFlow")
+    if control_areas is None or tie_flows is None:
+        logger.info("No ControlArea or TieFlow in input models, net interchange check skipped")
+        return cgm_ssh_data
+    control_areas = control_areas.rename({"ID": "ControlArea"})
     control_areas = control_areas.select(["ControlArea"] + [c for c in wanted if c in control_areas.columns])
 
     ssh_areas = cgm_ssh_data.triplets.type_tableview("ControlArea").rename({"ID": "ControlArea"})
@@ -620,7 +625,7 @@ def check_net_interchanges(cgm_sv_data: pl.DataFrame, cgm_ssh_data: pl.DataFrame
     control_areas = control_areas.join(ssh_areas, on="ControlArea", how="inner")
     control_areas = control_areas.select(["ControlArea"] + [c for c in wanted if c in control_areas.columns])
 
-    tie_flows = original_models.triplets.type_tableview("TieFlow").rename({
+    tie_flows = tie_flows.rename({
         "TieFlow.ControlArea": "ControlArea", "TieFlow.Terminal": "Terminal",
     }).select(["ControlArea", "Terminal", "TieFlow.positiveFlowIn"])
     tie_flows = tie_flows.join(control_areas.select("ControlArea"), on="ControlArea", how="semi")
