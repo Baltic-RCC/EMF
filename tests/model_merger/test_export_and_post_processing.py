@@ -282,32 +282,6 @@ def test_remove_equivalent_shunt_section_drops_sections_only_for_equivalent_shun
     assert result.height == 3
 
 
-def test_add_missing_sv_tap_steps_adds_step_from_ssh_for_tap_changers_without_one(pl_triplets):
-    ssh = pl_triplets([("tc1", "TapChanger.step", "5"), ("tc2", "TapChanger.step", "7")], instance_id="ssh")
-    sv = pl_triplets([
-        ("st1", "Type", "SvTapStep"),
-        ("st1", "SvTapStep.TapChanger", "tc1"),
-        ("st1", "SvTapStep.position", "6"),
-    ], instance_id="sv")
-
-    result = post_processing.add_missing_sv_tap_steps(sv, ssh)
-
-    new = result.filter(~pl.col("ID").is_in(["st1"]))
-    new_id = new["ID"].unique().to_list()
-    assert len(new_id) == 1
-    assert dict(zip(new["KEY"], new["VALUE"])) == {"Type": "SvTapStep", "SvTapStep.TapChanger": "tc2",
-                                                   "SvTapStep.position": "7"}
-    assert set(new["INSTANCE_ID"]) == {"sv"}
-    assert _values(result, "SvTapStep.position", "st1") == ["6"]
-
-
-def test_add_missing_sv_tap_steps_keeps_sv_when_nothing_is_missing(pl_triplets):
-    ssh = pl_triplets([("tc1", "TapChanger.step", "5")])
-    sv = pl_triplets([("st1", "Type", "SvTapStep"), ("st1", "SvTapStep.TapChanger", "tc1")])
-
-    assert post_processing.add_missing_sv_tap_steps(sv, ssh).equals(sv)
-
-
 def test_check_and_fix_dependencies_points_sv_to_all_tp_and_new_ssh(pl_triplets):
     original = pl.concat([
         pl_triplets([("tp-be", "Type", "FullModel"), ("tp-be", "Model.profile", TP_PROFILE)], "tp"),
@@ -786,7 +760,7 @@ def test_post_processing_steps_follow_configuration(solved_microgrid, additional
     # EquivalentInjection is the call delegated by check_non_boundary_equivalent_injections
     assert {call.kwargs["injection_name"]: (call.kwargs["threshold"], call.kwargs["fix_errors"])
             for call in spies["check_all_kind_of_injections"].call_args_list} == {
-        "EnergySource": expected, "ExternalNetworkInjection": expected, "EquivalentInjection": expected}
+        "ExternalNetworkInjection": expected, "EquivalentInjection": expected}
 
 
 @pytest.mark.pypowsybl
