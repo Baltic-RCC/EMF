@@ -1,5 +1,4 @@
 import json
-import uuid
 import logging
 import config
 import pandas as pd
@@ -39,45 +38,6 @@ def remove_equivalent_shunt_section(sv_data: pl.DataFrame, models_as_triplets: p
         if shunts_to_remove.height > 0:
             logger.info("Removing invalid SvShuntCompensatorSections for EquivalentShunt")
             sv_data = sv_data.triplets.remove_triplets_from_triplets(shunts_to_remove)
-    return sv_data
-
-
-def add_missing_sv_tap_steps(sv_data: pl.DataFrame, ssh_data: pl.DataFrame) -> pl.DataFrame:
-    """Update missing tap changer tap steps in SV, taking the value from SSH.
-    """
-    ssh_tap_steps = ssh_data.filter(pl.col("KEY") == "TapChanger.step")
-    sv_tap_steps = sv_data.filter(pl.col("KEY") == "SvTapStep.TapChanger")
-
-    missing_sv_tap_steps = ssh_tap_steps.join(
-        sv_tap_steps.select("VALUE"), left_on="ID", right_on="VALUE", how="anti"
-    )
-
-    if missing_sv_tap_steps.height == 0:
-        return sv_data
-
-    sv_instance_id = sv_data[0, "INSTANCE_ID"]
-    logger.info(f"Adding {missing_sv_tap_steps.height} missing SvTapStep(s), taking tap value from SSH")
-
-    new_ids = [str(uuid.uuid4()) for _ in range(missing_sv_tap_steps.height)]
-    missing_sv_tap_steps = missing_sv_tap_steps.with_columns(pl.Series("NEW_ID", new_ids))
-
-    col_order = ["ID", "KEY", "VALUE", "INSTANCE_ID"]
-    type_rows = missing_sv_tap_steps.select(pl.col("NEW_ID").alias("ID")).with_columns(
-        pl.lit("Type").alias("KEY"), pl.lit("SvTapStep").alias("VALUE"), pl.lit(sv_instance_id).alias("INSTANCE_ID")
-    ).select(col_order)
-    tapchanger_rows = missing_sv_tap_steps.select(
-        pl.col("NEW_ID").alias("ID"), pl.col("ID").alias("VALUE")
-    ).with_columns(
-        pl.lit("SvTapStep.TapChanger").alias("KEY"), pl.lit(sv_instance_id).alias("INSTANCE_ID")
-    ).select(col_order)
-    position_rows = missing_sv_tap_steps.select(
-        pl.col("NEW_ID").alias("ID"), pl.col("VALUE").alias("VALUE")
-    ).with_columns(
-        pl.lit("SvTapStep.position").alias("KEY"), pl.lit(sv_instance_id).alias("INSTANCE_ID")
-    ).select(col_order)
-
-    new_rows = pl.concat([type_rows, tapchanger_rows, position_rows], how="diagonal_relaxed")
-    sv_data = pl.concat([sv_data, new_rows], how="diagonal_relaxed")
     return sv_data
 
 
@@ -856,9 +816,6 @@ def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_ob
     sv_data = remove_small_islands(sv_data, int(SMALL_ISLAND_SIZE))
     sv_data = remove_duplicate_sv_voltages(cgm_sv_data=sv_data, original_data=input_models_triplets)
 
-    # --- SV cleanup: fill in missing entries ---
-    sv_data = add_missing_sv_tap_steps(sv_data, ssh_data)
-
     # --- SV metadata fix ---
     sv_data = check_and_fix_dependencies(cgm_sv_data=sv_data, cgm_ssh_data=ssh_data,
                                           original_data=input_models_triplets)
@@ -883,11 +840,6 @@ def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_ob
     injection_threshold = float(INJECTION_THRESHOLD)
     fix_injection_errors = json.loads(str(FIX_INJECTION_ERRORS).lower())
 
-    ssh_data = check_all_kind_of_injections(cgm_ssh_data=ssh_data, cgm_sv_data=sv_data,
-                                             original_models=input_models_triplets,
-                                             injection_name="EnergySource", threshold=injection_threshold,
-                                             fields_to_check={"SvPowerFlow.p": "EnergySource.activePower"},
-                                             fix_errors=fix_injection_errors)
     ssh_data = check_all_kind_of_injections(cgm_ssh_data=ssh_data, cgm_sv_data=sv_data,
                                              original_models=input_models_triplets,
                                              injection_name="ExternalNetworkInjection",
