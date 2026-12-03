@@ -466,9 +466,8 @@ def ensure_paired_boundary_line_connectivity(network: pypowsybl.network):
 def handle_igm_ssh_vs_cgm_ssh_error(network_pre_instance: pypowsybl.network.Network):
     """
     Implements various fixes to suppress igm ssh vs cgm ssh error
-    1) Get all generators and remove them from slack distribution
+    1) Remove from slack distribution every machine that QoCDC 5.11 excludes
     2) If generators have target_p outside the endpoints ('limits') of a curve then set it to be within
-    3) Condensers p should not be modified so if it is not 0 then it sets the target_p to equal the existing p
     :param network_pre_instance: pypowsybl Network instance where igms are loaded in
     :return updated network_pre_instance
     """
@@ -488,8 +487,9 @@ def handle_igm_ssh_vs_cgm_ssh_error(network_pre_instance: pypowsybl.network.Netw
                                                    voltage_regulator_on=[False] * len(
                                                        all_generators_missing_reg_but_try_reg["id"].values.tolist()))
 
-        generators_mask = (all_generators['CGMES.synchronousMachineType'].str.contains('generator')) & (
-                    all_generators['condenser'] == False) & (all_generators['target_p'] >= 0)
+        # QoCDC 5.11: only synchronous machines with control enabled and a positive target take slack
+        generators_mask = ((all_generators['CGMES.originalClass'] == 'SynchronousMachine') &
+                           all_generators['regulating'] & (all_generators['target_p'] > 0))
         not_generators = all_generators[~generators_mask]
         generators = all_generators[generators_mask]
         curve_points = (network_pre_instance
@@ -529,22 +529,21 @@ def handle_igm_ssh_vs_cgm_ssh_error(network_pre_instance: pypowsybl.network.Netw
                 remove_curve_generators['participate'] = False
                 network_pre_instance.update_extensions('activePowerControl',
                                                        remove_curve_generators.set_index('id'))
-        condensers = all_generators[(all_generators['CGMES.synchronousMachineType'].str.contains('condenser'))
-                                    & (abs(all_generators['p']) > 0)
-                                    & (abs(all_generators['target_p']) == 0)]
-        # Fix condensers that have p not zero by setting their target_p to equal to p
-        if not condensers.empty:
-            logger.info(f"Found {len(condensers.index)} condensers for which p ~= 0 & target_p = 0")
-            condensers.loc[:, 'target_p'] = condensers['p'] * (-1)
-            network_pre_instance.update_generators(condensers[['id', 'target_p']].set_index('id'))
         # Remove all not generators from active power distribution
         if not not_generators.empty:
             logger.info(f"Removing {len(not_generators.index)} machines from power distribution")
             extensions = network_pre_instance.get_extensions('activePowerControl')
             remove_not_generators = extensions.merge(not_generators[['id']], left_index=True, right_on='id')
-            remove_not_generators['participate'] = False
-            remove_not_generators = remove_not_generators.set_index('id')
-            network_pre_instance.update_extensions('activePowerControl', remove_not_generators)
+            if not remove_not_generators.empty:
+                remove_not_generators['participate'] = False
+                remove_not_generators = remove_not_generators.set_index('id')
+                network_pre_instance.update_extensions('activePowerControl', remove_not_generators)
+            # Machines without the extension (e.g. ExternalNetworkInjection) would otherwise take slack
+            missing = not_generators.loc[~not_generators['id'].isin(extensions.index), 'id'].tolist()
+            if missing:
+                network_pre_instance.create_extensions('activePowerControl', id=missing,
+                                                       participate=[False] * len(missing),
+                                                       droop=[0.0] * len(missing))
 
         # find all shunts missing regulating control class and turn the regulation control off for those
         all_shunts = network_pre_instance.get_elements(element_type=pypowsybl.network.ElementType.SHUNT_COMPENSATOR,
@@ -562,7 +561,7 @@ def handle_igm_ssh_vs_cgm_ssh_error(network_pre_instance: pypowsybl.network.Netw
 
 
     except Exception as ex:
-        logger.warning(f"Unable to pre-process for igm-cgm-ssh error: {ex}")
+        logger.error(f"Unable to pre-process for igm-cgm-ssh error: {ex}")
 
     return network_pre_instance
 
