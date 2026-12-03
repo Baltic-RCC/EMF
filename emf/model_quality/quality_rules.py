@@ -2,6 +2,7 @@ import pandas as pd
 import numpy as np
 import config
 import logging
+import json
 from emf.common.config_parser import parse_app_properties
 from emf.common.helpers.statistics import get_tieflow_data, type_tableview_merge
 
@@ -9,99 +10,65 @@ logger = logging.getLogger(__name__)
 parse_app_properties(caller_globals=globals(), path=config.paths.model_quality.model_quality)
 
 
-# TODO temp function, later use common one
-def get_uap_outages_from_scenario_time(handler, time_horizon, model_timestamp, eic_mrid_map, index='opc-outages-baltics*'):
-
-    import datetime
-
-    logger.info(f"Retrieving outages from ELK index: '{index}'")
-
-    # now represents the time of the run, in P0W case it should be current time
-    now = datetime.datetime.now()
-    now = now.strftime("%Y-%m-%dT%H:%M") + "Z"
-
-    if time_horizon.isdigit() or time_horizon in ['ID', '1D', '2D']:
-        time_horizon = 'WK'
-
-    if time_horizon == 'WK':
-        merge_type_list = ['week']
-        filter_range = '2w'
-    elif time_horizon == 'MO':
-        merge_type_list = ['week', 'month']
-        filter_range = '4w'
+def get_uap_outages_from_scenario_time(handler, time_horizon: str, model_timestamp: str, eic_mrid_map: pd.DataFrame,
+                                       index: str = UAP_OUTAGES_ELK_INDEX) -> pd.DataFrame:
+    """Latest UAP outages active at model timestamp, selected as in merger outage update"""
+    if time_horizon == 'MO':
+        merge_type = "Month"
     elif time_horizon == 'YR':
-        merge_type_list = ['year']
-        filter_range = '4M'
+        merge_type = "Year"
     else:
-        raise TypeError('Incorrect time horizon')
+        merge_type = "Week"
 
-    query = {
-        "bool": {
-            "must": [
-                {"exists": {"field": "name"}},
-                {"terms": {"Merge": merge_type_list}},
-            ],
-            "filter": [{"range": {"reportParsedDate": {"lte": now, "gte": f"now-{filter_range}"}}}],
-        }
-    }
-    response = handler.elastic_service.get_docs_by_query(index=index, query=query, size=10000, return_df=True)
-    outage_df = pd.DataFrame()
+    response = handler.elastic_service.client.search(index=index, size=1,
+                                                     query={"bool": {"must": [{"match": {"Merge": merge_type}}]}},
+                                                     sort=[{"reportParsedDate": {"order": "desc"}}],
+                                                     fields=["reportParsedDate"])
+    last_uap_version = response['hits']['hits'][0]['fields']['reportParsedDate'][0]
+    logger.info(f"Retrieving outages from ELK index '{index}': {merge_type} UAP parsed at {last_uap_version}")
 
-    if not response.empty:
+    query = {"bool": {"must": [{"match": {"reportParsedDate": last_uap_version}}, {"match": {"Merge": merge_type}}]}}
+    outages = handler.elastic_service.get_docs_by_query(index=index, query=query, size=10000, return_df=True)
+    outages = outages[outages['asset_type'] != "PROD"].copy()
 
-        # Get only latest report data
-        response['reportParsedDate'] = pd.to_datetime(response['reportParsedDate'])
-        response = response[response['reportParsedDate'] == response['reportParsedDate'].max()]
-        # Only keep latest outages
-        duplicated_outages = response[response.duplicated('eic', keep=False)]
-        latest_duplicate = duplicated_outages.groupby('eic')['date_of_last_change'].idxmax()
-        response = response.loc[response.index.isin(latest_duplicate) | ~response['eic'].duplicated(keep=False)]
+    # Outage mRID, mapped by EIC where missing
+    lookup = eic_mrid_map.set_index('eic')['mrid'].str.lstrip('_')
+    outages['mrid'] = outages['mrid'].replace("None", pd.NA).str.lstrip('_').fillna(outages['eic'].map(lookup))
 
-        response = response[response['outage_type'].isin(['OUT', 'SSS'])]
+    scenario_time = pd.to_datetime(model_timestamp, utc=True)
+    active = ((pd.to_datetime(outages['start_date'], utc=True) <= scenario_time) &
+              (pd.to_datetime(outages['end_date'], utc=True) >= scenario_time))
 
-        response = response.sort_values(by=['eic', 'start_date', 'end_date']).reset_index(drop=True)
-        last_end_time = {}
-        keep = []
-
-        # Remove outage duplicate if there is time overlap
-        for row_index, eic, start_time, end_time in zip(response.index, response['eic'], response['start_date'],
-                                                        response['end_date']):
-            if eic not in last_end_time or start_time > last_end_time[eic]:
-                keep.append(row_index)
-                last_end_time[eic] = end_time
-
-        outage_df = response.loc[keep].reset_index(drop=True)
-
-    if outage_df.empty:
-        logger.info("No OUT/SSS outages found in outage reports")
-        return pd.DataFrame(columns=['eic', 'name', 'mrid'])
-
-    outage_df = outage_df[~outage_df['eic'].isin(BRELL_LINES.split(','))].copy()
-
-    model_scenario_time = datetime.datetime.fromisoformat(model_timestamp)
-    if model_scenario_time.tzinfo is None:
-        logger.warning("model_scenario_time is timezone naive, assuming UTC")
-        model_scenario_time = model_scenario_time.replace(tzinfo=datetime.timezone.utc)
-    elif model_scenario_time.tzinfo != datetime.timezone.utc:
-        logger.warning(f"Converting model_scenario_time from {model_scenario_time.tzinfo} to UTC")
-        model_scenario_time = model_scenario_time.astimezone(datetime.timezone.utc)
-
-    outage_df['start_date'] = pd.to_datetime(outage_df['start_date'], utc=True)
-    outage_df['end_date'] = pd.to_datetime(outage_df['end_date'], utc=True)
+    return outages[active]
 
 
-    relevant_mask = ((outage_df['start_date'] <= model_scenario_time) & (outage_df['end_date'] >= model_scenario_time))
+def get_model_elements(network) -> pd.DataFrame:
+    """Connection state of conducting equipment as pypowsybl bus-breaker import sees it, with nominal voltage and
+    country of its model side. A line at a boundary node is connected only when both of its ends are"""
+    terminals = network.type_tableview('Terminal')
+    nodes = network.type_tableview('TopologicalNode')
+    boundary_nodes = nodes.index[nodes['TopologicalNode.boundaryPoint'] == 'true']
+    at_boundary = terminals['Terminal.TopologicalNode'].isin(boundary_nodes)
 
-    # Use .loc for boolean indexing and .copy() to avoid SettingWithCopyWarning later
-    relevant_outages = outage_df.loc[relevant_mask].copy()
+    elements = pd.DataFrame({
+        'grid_id': terminals['Terminal.ConductingEquipment'],
+        'connected': terminals['ACDCTerminal.connected'].str.lower() == 'true',
+        'boundary_node': terminals['Terminal.TopologicalNode'].where(at_boundary),
+        'model_node': terminals['Terminal.TopologicalNode'].mask(at_boundary),
+    }).groupby('grid_id').agg(all_connected=('connected', 'all'), any_connected=('connected', 'any'),
+                              boundary_node=('boundary_node', 'first'), model_node=('model_node', 'first'))
+    elements['any_connected'] &= elements['all_connected'] | elements['boundary_node'].isna()
 
-    result = relevant_outages.merge(eic_mrid_map, on='eic', how='left')
+    elements['nominal_v'] = elements['model_node'].map(nodes['TopologicalNode.BaseVoltage']).map(
+        network.type_tableview('BaseVoltage')['BaseVoltage.nominalVoltage'])
+    elements['country'] = (elements['model_node'].map(nodes['TopologicalNode.ConnectivityNodeContainer'])
+                           .map(network.type_tableview('VoltageLevel')['VoltageLevel.Substation'])
+                           .map(network.type_tableview('Substation')['Substation.Region'])
+                           .map(network.type_tableview('SubGeographicalRegion')['SubGeographicalRegion.Region'])
+                           .map(network.type_tableview('GeographicalRegion')['IdentifiedObject.name']))
+    elements['boundary_eic'] = elements['boundary_node'].map(nodes['IdentifiedObject.energyIdentCodeEic'])
 
-    missing_outages = ', '.join(result[result['mrid'].isna()]['name'].to_list())
-    if missing_outages:
-        logger.error(f"Missing mrid of outages: {missing_outages}")
-
-    return result
+    return elements
 
 
 def check_generator_quality(report, network):
@@ -190,51 +157,68 @@ def check_outage_inconsistencies(report, network, handler, model_metadata):
     try:
         critical_elements = handler.elastic_service.get_docs_by_query(index='config-network', query={"match_all": {}},
                                                                  size=10000, return_df=True)
+        # UAP area name and model country code per outage TSO
+        outage_tsos = [tso.strip() for tso in OUTAGE_UPDATE_TSO_LIST.split(",") if tso.strip()]
+        tso_areas = {area['party.name']: (area['area.name'], area['area.code'])
+                     for area in json.load(config.paths.cgm_worker.config_areas_mapping)
+                     if area.get('party.name') in outage_tsos}
+        outage_areas, model_outage_areas = map(list, zip(*[tso_areas.get(tso, (tso, tso)) for tso in outage_tsos]))
         outages = get_uap_outages_from_scenario_time(handler, time_horizon=model_metadata['pmd:timeHorizon'],
                                                      model_timestamp=model_metadata['pmd:scenarioDate'],
                                                      eic_mrid_map=critical_elements)
 
-        outages['mrid'] = outages['mrid'].str.lstrip('_')
         critical_elements['mrid'] = critical_elements['mrid'].str.lstrip('_')
+        excluded_eics = [eic.strip() for eic in OUTAGE_EXCLUDED_EICS.split(",") if eic.strip()]
+        ignored_unmapped_eics = [eic.strip() for eic in OUTAGE_IGNORED_UNMAPPED_EICS.split(",") if eic.strip()]
 
-        connectivity_nodes = type_tableview_merge(network, "Terminal->ConnectivityNode")
-        line_terminals = connectivity_nodes.merge(network.type_tableview("ACLineSegment").reset_index(),
-                                                  left_on="Terminal.ConductingEquipment",
-                                                  right_on="ID",
-                                                  suffixes=("", "_Line"))
-        line_terminals['ACDCTerminal.connected'] = line_terminals['ACDCTerminal.connected'].str.lower() == 'true'
+        unmapped_outages = outages[outages['mrid'].isna() & ~outages['eic'].isin(ignored_unmapped_eics)]
+        unmapped_area_outages = unmapped_outages[unmapped_outages['Area'].isin(outage_areas)]
+        if not unmapped_area_outages.empty:
+            logger.warning(f"Unable to map following outage mRIDs: {unmapped_area_outages['name'].values}")
+        planned_outages = outages[outages['Area'].isin(outage_areas) & outages['mrid'].notna()].drop_duplicates('mrid')
 
-        relevant_line_terminals = line_terminals[line_terminals['ID'].isin(critical_elements['mrid'])]
-        # [['ID', 'IdentifiedObject.name', 'ACDCTerminal.connected']]
+        # Disconnected lines, boundary lines and generators to be reconnected, as in merger outage update
+        elements = get_model_elements(network)
+        lines = network.type_tableview('ACLineSegment')
+        names = pd.concat([lines['IdentifiedObject.name'],
+                           network.type_tableview('SynchronousMachine')['IdentifiedObject.name']])
+        model_outages = elements[elements.index.isin(names.index) & ~elements['all_connected'] &
+                                 (elements['nominal_v'] >= float(OUTAGE_MIN_NOMINAL_V))]
+        in_outage_areas = model_outages['country'].isin(model_outage_areas)
+        reconnect = model_outages[in_outage_areas & model_outages.index.isin(critical_elements['mrid'])]
 
-        should_be_off = set(critical_elements[critical_elements['mrid'].isin(outages['mrid'])]['mrid'])
-        should_be_on = set(critical_elements['mrid']) - should_be_off
+        # Open halves of paired tie lines with open local half, unless neighbour half is in outage or unverifiable
+        boundary_lines = elements[elements.index.isin(lines.index) & elements['boundary_node'].notna()]
+        paired_nodes = boundary_lines['boundary_node'].value_counts().loc[lambda count: count == 2].index
+        local_lines = model_outages[in_outage_areas & model_outages['boundary_node'].isin(paired_nodes) &
+                                    ~model_outages['boundary_eic'].isin(excluded_eics)]
+        tie_line_halves = model_outages[model_outages['boundary_node'].isin(local_lines['boundary_node'])]
+        neighbour_in_outage = (~tie_line_halves['country'].isin(model_outage_areas) &
+                               (tie_line_halves.index.isin(outages['mrid']) |
+                                tie_line_halves['boundary_eic'].isin(unmapped_outages['eic'].dropna())))
+        reconnect = pd.concat([reconnect, tie_line_halves[~neighbour_in_outage]])
+        reconnect = reconnect[~reconnect.index.duplicated() & ~reconnect.index.isin(planned_outages['mrid'])]
+        eics = critical_elements.drop_duplicates('mrid').set_index('mrid')['eic']
+        reconnect = reconnect.assign(name=names.reindex(reconnect.index),
+                                     eic=eics.reindex(reconnect.index).fillna(reconnect['boundary_eic']))
 
-        outage_terminals = relevant_line_terminals[relevant_line_terminals['ID'].isin(should_be_off)]
-        outage_inconsistencies = outage_terminals.groupby('ID').filter(lambda x: x['ACDCTerminal.connected'].all())
+        # Planned outage is applied when none of its terminals is connected, as after pypowsybl disconnect
+        planned_connected = planned_outages['mrid'].map(elements['any_connected'])
+        disconnect = planned_outages[planned_connected.eq(True)].rename(columns={'mrid': 'grid_id'})
+        not_in_model = planned_outages[planned_connected.isna()]
 
-        connected_terminals = relevant_line_terminals[relevant_line_terminals['ID'].isin(should_be_on)]
-        connected_inconsistencies = connected_terminals.groupby('ID').filter(lambda x: not x['ACDCTerminal.connected'].all())
+        inconsistencies = pd.concat([reconnect.reset_index()[['name', 'grid_id', 'eic']].assign(expected='connected'),
+                                     disconnect[['name', 'grid_id', 'eic']].assign(expected='disconnected')])
+        unmapped = pd.concat([unmapped_area_outages, not_in_model]).rename(columns={'mrid': 'grid_id'})[
+            ['name', 'grid_id', 'eic']]
+        inconsistencies = inconsistencies.astype(object).where(inconsistencies.notna(), None).to_dict('records')
+        unmapped = unmapped.astype(object).where(unmapped.notna(), None).to_dict('records')
 
-        all_inconsistencies = pd.concat([outage_inconsistencies, connected_inconsistencies])
-
-        if all_inconsistencies.empty:
-            inconsistency_flag = True
-        else:
-            inconsistency_flag = False
-
-        all_inconsistencies = (
-            all_inconsistencies.groupby(['IdentifiedObject.name', 'ID'])['ACDCTerminal.connected'].agg(
-                ['first', 'last'])
-            .rename(columns={'first': 'line_end_1_connected', 'last': 'line_end_2_connected'})).reset_index()
-        all_inconsistencies = all_inconsistencies.rename(
-            columns={'ID': 'grid_id', 'IdentifiedObject.name': 'name'}).to_dict('records')
-
-        report.update(
-            {"outage_inconsistencies": all_inconsistencies, "outage_check": inconsistency_flag})
+        report.update({"outage_inconsistencies": inconsistencies, "outage_unmapped": unmapped,
+                       "outage_check": not inconsistencies and not unmapped})
     except Exception as error:
         logger.error(f"Failed to check outage inconsistencies: {error}", exc_info=True)
-        report.update({"outage_inconsistencies": None, "outage_check": None})
+        report.update({"outage_inconsistencies": None, "outage_unmapped": None, "outage_check": None})
 
     return report
 
