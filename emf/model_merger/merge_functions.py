@@ -254,7 +254,7 @@ def update_merged_model_sv(sv_data: bytes, opdm_object_meta: dict):
     sv_data = update_header_from_opdm_object(data=sv_data, opdm_object=opdm_object_meta)
 
     # Update file name at 'label' key
-    sv_data.set_VALUE_at_KEY(key='label', value=filename_from_opdm_metadata(opdm_object_meta, file_type="xml"))
+    sv_data.set_value_at_key(key='label', value=filename_from_opdm_metadata(opdm_object_meta, file_type="xml"))
 
     sv_data = triplets.cgmes_tools.update_FullModel_from_filename(sv_data)
 
@@ -301,7 +301,7 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
     ssh_data = load_ssh(ssh_file_data)
 
     # Update SSH Model.scenarioTime
-    ssh_data.set_VALUE_at_KEY('Model.scenarioTime', opdm_object_meta['pmd:scenarioDate'])
+    ssh_data.set_value_at_key('Model.scenarioTime', opdm_object_meta['pmd:scenarioDate'])
 
     # Load full original data to fix issues
     # data = load_opdm_data(original_models)
@@ -372,10 +372,10 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
             source_data = source_data.merge(terminals, left_on=terminal_reference, right_on='ID')
             # logger.debug(f"Added Terminals to {update ['from_class']}")
 
-        ssh_data = ssh_data.update_triplet_from_triplet(source_data.rename(columns={
+        ssh_data = ssh_data.update_triplets_from_triplets(source_data.rename(columns={
             update['from_ID']: 'ID',
             update['from_attribute']: update['to_attribute']}
-        )[['ID', update['to_attribute']]].set_index('ID').tableview_to_triplet(), add=False)
+        )[['ID', update['to_attribute']]].set_index('ID').tableview_to_triplets(), add=False)
 
     # Generate new UUID for updated SSH
     updated_ssh_id_map = {}
@@ -394,7 +394,7 @@ def create_updated_ssh(models_as_triplets: pd.DataFrame | list,
     ssh_supersedes_data = pd.DataFrame(
         [{"ID": item[1], "KEY": "Model.Supersedes", "VALUE": item[0]} for item in updated_ssh_id_map.items()])
     ssh_supersedes_data['INSTANCE_ID'] = ssh_data.query("KEY == 'Type'").merge(ssh_supersedes_data.ID)['INSTANCE_ID']
-    ssh_data = ssh_data.update_triplet_from_triplet(ssh_supersedes_data)
+    ssh_data = ssh_data.update_triplets_from_triplets(ssh_supersedes_data)
 
     # Update SSH metadata
     ssh_data = update_header_from_opdm_object(ssh_data, opdm_object_meta)
@@ -611,7 +611,7 @@ def generate_merge_report(merged_model: object, task: dict):
 
 def evaluate_trustability(report, properties) -> dict:
     reason = None
-    if properties["merge_type"] == "BA":
+    if properties["merge_type"] != "EU":
         # Evaluate model trustability based on defined config and report keys
         report_keys = ['scaled', 'replaced', 'outages', 'acnp_schedule_replaced']
         property_keys = ['scaling', 'replacement']
@@ -713,7 +713,7 @@ def filter_models_by_acnp(models: list, merged_model, acnp_dict, acnp_threshold,
             logger.warning(f"TSO '{tso}' not found in acnp dict, skipping filtering")
             return True
         acnp = acnp_dict[tso]
-        return abs(float(model['ac_net_position']) - float(acnp)) <= float(acnp_threshold)
+        return abs(pd.to_numeric(model.get('ac_net_position'), errors='coerce') - float(acnp)) <= float(acnp_threshold)
 
     def is_within_conformload_deadband(model):
         tso = model.get('pmd:TSO')
@@ -721,35 +721,40 @@ def filter_models_by_acnp(models: list, merged_model, acnp_dict, acnp_threshold,
             logger.warning(f"TSO '{tso}' not found in acnp dict, skipping filtering")
             return True
         acnp = acnp_dict[tso]
-        expected_load = model['sum_conform_load'] * float(conform_load_factor)
-        return expected_load > abs(float(model['ac_net_position']) - float(acnp))
+        expected_load = pd.to_numeric(model.get('sum_conform_load'), errors='coerce') * float(conform_load_factor)
+        return expected_load >= abs(pd.to_numeric(model.get('ac_net_position'), errors='coerce') - float(acnp))
+
+    def is_missing(model, key):
+        return pd.isna(pd.to_numeric(model.get(key), errors='coerce'))
 
     excluded_tso_ids = set()
 
     # ACNP deadband filter
     filtered_models = [model for model in models if is_within_acnp_deadband(model)]
     excluded_tsos = [
-        {'tso': model['pmd:TSO'], 'reason': 'acnp-outside-schedule-deadband'}
+        {'tso': model['pmd:TSO'],
+         'reason': 'acnp-data-missing' if is_missing(model, 'ac_net_position') else 'acnp-outside-schedule-deadband'}
         for model in models
         if model['pmd:TSO'] not in [fm['pmd:TSO'] for fm in filtered_models]
            and model['pmd:TSO'] not in excluded_tso_ids
     ]
     if excluded_tsos:
         excluded_tso_ids.update(model['tso'] for model in excluded_tsos)
-        logger.warning(f"Exluded TSO due to incorrect schedules: {excluded_tso_ids}")
+        logger.warning(f"Excluded TSO due to incorrect schedules or missing ACNP data: {excluded_tsos}")
         merged_model.excluded.extend(excluded_tsos)
 
     # Conformload filter
     final_models = [model for model in filtered_models if is_within_conformload_deadband(model)]
     excluded_tsos = [
-        {'tso': model['pmd:TSO'], 'reason': 'conform-load-outside-schedule-difference'}
+        {'tso': model['pmd:TSO'],
+         'reason': 'conform-load-data-missing' if is_missing(model, 'sum_conform_load') else 'conform-load-outside-schedule-difference'}
         for model in filtered_models
         if model['pmd:TSO'] not in [fm['pmd:TSO'] for fm in final_models]
            and model['pmd:TSO'] not in excluded_tso_ids
     ]
     if excluded_tsos:
         excluded_tso_ids.update(model['tso'] for model in excluded_tsos)
-        logger.warning(f"Exluded TSO due to incorrect conform load: {excluded_tso_ids}")
+        logger.warning(f"Excluded TSO due to incorrect conform load or missing conform load data: {excluded_tsos}")
         merged_model.excluded.extend(excluded_tsos)
 
     return final_models
@@ -761,9 +766,9 @@ def filter_replacements_by_acnp(models: pd.DataFrame, acnp_dict, acnp_threshold,
     scheduled ACNP for their TSO, or whose conform load cannot cover that
     deviation.
 
-    Inputs are sanitized so malformed data (missing columns, non-numeric or
-    missing values, an invalid acnp_dict/threshold/factor) never raises -
-    rows that cannot be evaluated are kept unfiltered instead of failing.
+    Malformed data never raises: rows with missing or non-numeric values are
+    dropped, while missing columns or an invalid acnp_dict/threshold/factor
+    return the input unfiltered.
     """
     required_columns = {'pmd:TSO', 'ac_net_position', 'sum_conform_load'}
     if models.empty or not isinstance(acnp_dict, dict) or not required_columns.issubset(models.columns):
@@ -777,11 +782,11 @@ def filter_replacements_by_acnp(models: pd.DataFrame, acnp_dict, acnp_threshold,
     deviation = (pd.to_numeric(models['ac_net_position'], errors='coerce') - acnp).abs()
     load = pd.to_numeric(models['sum_conform_load'], errors='coerce')
 
-    keep = acnp.isna() | (deviation.notna() & (deviation <= threshold) & (load * load_factor > deviation))
+    keep = acnp.isna() | (deviation.notna() & (deviation <= threshold) & (load * load_factor >= deviation))
     return models[keep]
 
 
-def get_uap_outages(time_horizon: str):
+def get_uap_outages(time_horizon: str, index: str):
     elk_service = elastic.Elastic()
 
     # Get outage eic-mrid mapping
@@ -799,13 +804,13 @@ def get_uap_outages(time_horizon: str):
     body = {"size": 1, "query": {"bool": {"must": [{"match": {"Merge": merge_type}}]}},
             "sort": [{"reportParsedDate": {"order": "desc"}}], "fields": ["reportParsedDate"]}
     last_uap_version = \
-    elk_service.client.search(index='opc-outages-baltics*', body=body)['hits']['hits'][0]['fields']['reportParsedDate'][
+    elk_service.client.search(index=index, body=body)['hits']['hits'][0]['fields']['reportParsedDate'][
         0]
 
     # Query for latest outage UAP
     uap_query = {"bool": {"must": [{"match": {"reportParsedDate": f"{last_uap_version}"}},
                                    {"match": {"Merge": merge_type}}]}}
-    uap_outages = elk_service.get_docs_by_query(index='opc-outages-baltics*', query=uap_query, size=10000)
+    uap_outages = elk_service.get_docs_by_query(index=index, query=uap_query, size=10000)
 
     # Filter out incorrect elements
     uap_outages['mrid'] = uap_outages['mrid'].replace("None", pd.NA).str.lstrip('_')
@@ -831,22 +836,19 @@ def update_elements_connection(network: pypowsybl.network.Network, elements: pd.
     return updated, unchanged, failed
 
 
-def update_model_outages(merged_model: object, tso_list: list, scenario_datetime: str, time_horizon: str):
-    BRELL_XBORDER_EICS = ['10T-LT-RU-00001W', '10T-LT-RU-00002U', '10T-LT-RU-00003S', '10T-LV-RU-00001A',
-                         '10T-BY-LT-000053', '10T-BY-LT-00001B', '10T-BY-LT-000029',
-                         '10T-EE-RU-00001M', '10T-EE-RU-00002K', '10T-EE-RU-00003I', '10T-BY-LT-000045']
-    tso_areas = {"LITGRID": ("Lithuania", "LT"), "AST": ("Latvia", "LV"), "ELERING": ("Estonia", "EE")}
+def update_model_outages(merged_model: object, tso_list: list, scenario_datetime: str, time_horizon: str,
+                         tso_areas: dict, uap_index: str, excluded_eics: list, ignored_unmapped_eics: list,
+                         min_nominal_v: float):
     outage_areas, model_outage_areas = map(list, zip(*[tso_areas.get(tso, (tso, tso)) for tso in tso_list]))
 
-    uap_outages, mrid_map = get_uap_outages(time_horizon=time_horizon)
+    uap_outages, mrid_map = get_uap_outages(time_horizon=time_horizon, index=uap_index)
 
     # Map missing mrid by eic
     lookup = mrid_map.set_index(mrid_map[['eic', 'mrid']].columns[0])[mrid_map[['eic', 'mrid']].columns[1]]
     uap_outages.loc[:, 'mrid'] = uap_outages['mrid'].fillna(uap_outages['eic'].map(lookup))
 
     unmapped_outages = uap_outages[uap_outages['mrid'].isna()]
-    # Exception rule for old LitPol element
-    unmapped_outages = unmapped_outages[unmapped_outages['eic'] != "10T-LT-PL-000037"]
+    unmapped_outages = unmapped_outages[~unmapped_outages['eic'].isin(ignored_unmapped_eics)]
     if not unmapped_outages.empty:
         logger.warning(f"Unable to map following outage mRIDs: {unmapped_outages['name'].values}")
 
@@ -857,7 +859,7 @@ def update_model_outages(merged_model: object, tso_list: list, scenario_datetime
     mapped_outages = filtered_outages[~filtered_outages['mrid'].isna()]
 
     # Get disconnected elements in network model
-    model_outages = pd.DataFrame(get_model_outages(network=merged_model.network))
+    model_outages = pd.DataFrame(get_model_outages(network=merged_model.network, min_nominal_v=min_nominal_v))
     mapped_model_outages = pd.merge(model_outages, mrid_map, left_on='grid_id', right_on='mrid', how='inner')
     filtered_model_outages = mapped_model_outages[mapped_model_outages['country'].isin(model_outage_areas)]
 
@@ -873,9 +875,9 @@ def update_model_outages(merged_model: object, tso_list: list, scenario_datetime
         # A shared pairing_key also matches when only the neighbour's half is disconnected -
         # keep just the local halves that are themselves actually disconnected.
         relevant_border_lines = relevant_border_lines[relevant_border_lines['grid_id'].isin(model_outages['grid_id'])]
-        # Removing any BRELL lines
+        # Removing excluded cross-border lines
         relevant_border_lines = relevant_border_lines[
-            ~relevant_border_lines['lineEnergyIdentificationCodeEIC'].isin(BRELL_XBORDER_EICS)]
+            ~relevant_border_lines['lineEnergyIdentificationCodeEIC'].isin(excluded_eics)]
 
         if 'tie_line_id' in relevant_border_lines.columns:
             is_paired = relevant_border_lines['tie_line_id'].fillna('') != ''

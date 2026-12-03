@@ -1,4 +1,5 @@
 import functools
+import os
 import time
 import logging
 import pika
@@ -466,11 +467,11 @@ class RMQConsumer:
 
     def reconnect(self):
         """Will be invoked if the connection can't be opened or is
-        closed. Indicates that a reconnect is necessary then stops the
-        ioloop.
+        closed unexpectedly. Exits the process so k8s restarts the pod.
         """
-        self.should_reconnect = True
-        self.stop()
+        logger.error("RabbitMQ connection closed or failed to open, exiting with code 3 for pod restart")
+        # A normal exit would wait for the running handler thread, which may hang
+        os._exit(3)
 
     def open_channel(self):
         """Open a new channel with RabbitMQ by issuing the Channel.Open RPC
