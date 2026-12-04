@@ -113,3 +113,17 @@ COPY config/ ./config/
 # Start process
 ENV PYTHONPATH="${PYTHONPATH}:/src"
 ENTRYPOINT ["python", "emf/model_quality/worker.py"]
+
+FROM ${BASE_IMAGE} as emfos-schedules-retriever
+
+# Set working directory
+WORKDIR /src
+
+# Copy files to container
+COPY emf/schedule_retriever/ ./emf/schedule_retriever/
+COPY emf/common/ ./emf/common/
+COPY config/ ./config/
+
+# Start process
+ENV PYTHONPATH="${PYTHONPATH}:/src"
+ENTRYPOINT ["python", "emf/schedule_retriever/worker.py"]

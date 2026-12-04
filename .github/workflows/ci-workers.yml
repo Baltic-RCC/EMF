@@ -34,6 +34,7 @@ jobs:
           - emfos-model-merger
           - emfos-task-generator
           - emfos-model-quality
+          - emfos-schedule-retriever
 
     steps:
       - name: Checkout repository target ref
