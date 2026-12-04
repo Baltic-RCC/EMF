@@ -1,3 +1,4 @@
+import json
 from unittest import mock
 
 import pandas as pd
@@ -291,10 +292,12 @@ def boundary_node(xnode, eic):
 
 
 def outage_grid(make_triplets, *elements):
-    """Grid of given elements plus a boundary node and a generator, as every CGM has"""
+    """Grid of given elements plus a boundary node and a generator, as every CGM has, each tn_ node fed by a tie line"""
     rows = boundary_node("xn_0", "10T-XN-0") + machine("G0", voltage=10)
     for element in elements:
         rows += element
+    for node in {row[0] for row in rows if row[1:] == ("Type", "TopologicalNode") and row[0].startswith("tn_")}:
+        rows += feeder(*node.split("_")[1:])
     return make_triplets(rows).drop_duplicates()
 
 
@@ -376,12 +379,101 @@ def test_outage_check_passes_when_model_matches_outages(make_triplets):
     assert report == {"outage_inconsistencies": [], "outage_unmapped": [], "outage_check": True}
 
 
+def test_outage_check_sees_outages_modelled_with_open_breakers(make_triplets):
+    bays = [cim_object(node, "TopologicalNode", {"TopologicalNode.BaseVoltage": "bv_330",
+                                                 "TopologicalNode.ConnectivityNodeContainer": "vl_LT_330"})
+            for node in ("C1", "C2", "C3", "C4")]
+    network = outage_grid(make_triplets, line("L0"), *bays,
+                          grid_element("L1", ["C1", "C2"], [True, True]) +  # planned
+                          breaker("B1", ["C1", "tn_LT_330"]) + breaker("B2", ["C2", "tn_LT_330"]),
+                          grid_element("L2", ["C3", "C4"], [True, True]) +  # critical
+                          breaker("B3", ["C3", "tn_LT_330"]) + breaker("B4", ["C4", "tn_LT_330"]))
+
+    report = check_outages(network, [outage("L1 outage", mrid="_L1")], ["L2"])
+
+    assert expected_states(report) == {"L2": "connected"}
+
+
 def test_outage_check_is_not_evaluated_when_elastic_fails(make_triplets):
     handler = elastic_handler({"config-network": ConnectionError("elastic down")})
 
     report = check_outage_inconsistencies({}, outage_grid(make_triplets), handler, SCENARIO)
 
     assert report == {"outage_inconsistencies": None, "outage_unmapped": None, "outage_check": None}
+
+
+def breaker(element, nodes, is_open=True, equipment_type="Breaker"):
+    return grid_element(element, nodes, [True, True], equipment_type) + [(element, "Switch.open", str(is_open).lower())]
+
+
+def test_elements_are_out_or_half_open_by_open_terminals_or_open_breakers(make_triplets):
+    """Substations A and B are fed over tie line T1, other nodes are line bays and units behind breakers"""
+    network = make_triplets(
+        grid_node("LT", 330) + boundary_node("xn_1", "10T-X-1") + boundary_node("xn_2", "10T-X-2") +
+        grid_element("T1", ["A", "xn_1"], [True, True]) + grid_element("LD", ["B"], [True], "EnergyConsumer") +
+        grid_element("L1", ["A", "B"], [True, True]) +
+        grid_element("L2", ["A", "B"], [False, False]) +
+        grid_element("L3", ["A", "B"], [True, False]) +
+        # breakers open on both ends, line reactor and closed earthing switch in the bays
+        grid_element("L4", ["C1", "C2"], [True, True]) + breaker("BR4a", ["C1", "A"]) + breaker("BR4b", ["C2", "B"]) +
+        grid_element("SH4", ["C1"], [True], "LinearShuntCompensator") +
+        breaker("GD4", ["C2", "GN"], is_open=False, equipment_type="GroundDisconnector") +
+        grid_element("GR4", ["GN"], [True], "Ground") +
+        grid_element("L5", ["A", "D"], [True, True]) + breaker("BR5", ["D", "B"]) +  # breaker open on one end
+        grid_element("L6", ["K", "B"], [True, True]) + breaker("BR6", ["K", "A"], is_open=False) +  # closed breaker
+        # line in two sections, breakers open on both ends
+        grid_element("S1", ["C3", "J"], [True, True]) + grid_element("S2", ["J", "C4"], [True, True]) +
+        breaker("BR7a", ["C3", "A"]) + breaker("BR7b", ["C4", "B"]) +
+        grid_element("T2", ["F", "xn_2"], [True, True]) + breaker("BR8", ["F", "A"]) +  # tie line open on own side
+        # unit with its own load behind an open breaker on the transformer high-voltage side
+        grid_element("G1", ["U1"], [True], "SynchronousMachine") + grid_element("AUX1", ["U1"], [True], "EnergyConsumer") +
+        grid_element("TR1", ["U1", "E1"], [True, True], "PowerTransformer") + breaker("BR9", ["E1", "A"]) +
+        grid_element("G2", ["U2"], [True], "SynchronousMachine") +
+        grid_element("TR2", ["U2", "A"], [True, True], "PowerTransformer"))
+
+    elements = quality_rules.get_model_elements(network)
+
+    states = elements.loc[["L1", "L2", "L3", "L4", "L5", "L6", "S1", "S2", "T1", "T2", "G1", "G2"]]
+    assert set(states.index[states["out"]]) == {"L2", "L4", "S1", "S2", "T2", "G1"}
+    assert set(states.index[states["half_open"]]) == {"L3", "L5"}
+
+
+def feeder(country="LT", voltage=330):
+    """Tie line and load keeping the node of given country and voltage live"""
+    xnode = f"xn_{country}_{voltage}"
+    return (boundary_node(xnode, f"10T-{country}-{voltage}") +
+            tie_line_half(f"F_{country}_{voltage}", xnode, country, voltage, connected=True) +
+            grid_element(f"LD_{country}_{voltage}", [f"tn_{country}_{voltage}"], [True], "EnergyConsumer"))
+
+
+def test_collected_outages_are_open_lines_and_planned_units_in_outage_areas(make_triplets):
+    network = make_triplets(
+        feeder() + feeder("LT", 110) + feeder("LT", 10) + feeder("PL", 400) +
+        line("L1") +  # in service
+        line("L2", connected=(False, False)) +
+        line("L3", connected=(True, False)) +  # planned, open on one end
+        line("L4", voltage=110, connected=(False, False)) +  # below min nominal voltage
+        line("L5", country="PL", voltage=400, connected=(False, False)) +  # outside outage areas
+        machine("G1", voltage=10, connected=False) +  # planned
+        machine("G2", voltage=10, connected=False) +  # not planned
+        boundary_node("xn_1", "10T-LT-LV-1") + tie_line_half("T1", "xn_1") +
+        boundary_node("xn_2", quality_rules.OUTAGE_EXCLUDED_EICS.split(",")[0]) + tie_line_half("T2", "xn_2")
+    ).drop_duplicates()
+    outages = [outage("L3 outage", mrid="_L3"), outage("G1 outage", mrid="_G1", asset_type="GEN")]
+    config_network = pd.DataFrame({"eic": ["E_L2"], "mrid": ["_L2"]}, dtype=object)
+
+    rows = quality_rules.collect_model_outages(network, outages_handler(outages, config_network), SCENARIO)
+
+    line_row = {"type": "ACLineSegment", "nominal_v": 330, "area": "LT", "half_open": False, "planned": False,
+                "eic": None, "description": None}
+    assert rows == [
+        {"grid_id": "G1", "name": "G1 name", "eic": None, "type": "SynchronousMachine", "nominal_v": 10, "area": "LT",
+         "half_open": False, "planned": True, "description": "G1 outage"},
+        {**line_row, "grid_id": "L2", "name": "L2 name", "eic": "E_L2"},
+        {**line_row, "grid_id": "L3", "name": "L3 name", "half_open": True, "planned": True,
+         "description": "L3 outage"},
+        {**line_row, "grid_id": "T1", "name": "T1 name", "eic": "10T-LT-LV-1"},
+    ]
 
 
 # MicroGrid boundary EICs of tie lines BE-Line_3/NL-Line_1 (380 kV) and BE-Line_1/NL-Line_4
@@ -422,6 +514,32 @@ def test_outage_check_on_microgrid_matches_merger_outage_update(microgrid_cgm, m
                                           {"pmd:timeHorizon": "1D", "pmd:scenarioDate": "2014-06-01T10:30:00Z"})
 
     assert {(item["name"], item["expected"]) for item in report["outage_inconsistencies"]} == expected
+
+
+def test_only_opened_lines_are_out_on_microgrid(microgrid_cgm):
+    network, ids = microgrid_cgm
+    elements = quality_rules.get_model_elements(network)
+    elements = elements[elements.index.isin(network.type_tableview("ACLineSegment").index.union(
+        network.type_tableview("SynchronousMachine").index))]
+
+    assert set(elements.index[elements["out"]]) == {ids["BE-Line_3"], ids["NL-Line_1"]}
+    assert not elements["half_open"].any()
+
+
+def test_collected_outages_on_microgrid_are_json_ready(microgrid_cgm, monkeypatch):
+    """Open BE half of tie line BE-Line_3/NL-Line_1 is listed, planned BE-Line_1 still in service is not"""
+    network, ids = microgrid_cgm
+    monkeypatch.setattr(quality_rules, "OUTAGE_UPDATE_TSO_LIST", "ELIA")
+    planned = outage("BE-Line_1", eic=ST23_EIC, area="Belgium", start="2014-06-01T00:00:00Z",
+                     end="2014-06-02T00:00:00Z")
+    config_network = pd.DataFrame({"eic": [ST23_EIC], "mrid": [ids["BE-Line_1"]]})
+
+    rows = quality_rules.collect_model_outages(network, outages_handler([planned], config_network),
+                                               {"pmd:timeHorizon": "1D", "pmd:scenarioDate": "2014-06-01T10:30:00Z"})
+
+    assert json.loads(json.dumps(rows)) == [{"grid_id": ids["BE-Line_3"], "name": "BE-Line_3", "eic": AL11_EIC,
+                                             "type": "ACLineSegment", "nominal_v": 380, "area": "BE",
+                                             "half_open": False, "planned": False, "description": None}]
 
 
 # --- line impedance
@@ -476,9 +594,6 @@ def test_line_impedance_only_checks_110kv_and_above(make_triplets, voltage, chec
     assert report["impedance_check"] is (not checked)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="x/r check needs the optional Conductor.length although ACLineSegment r/x are totals, "
-                          "so models without it are not checked")
 def test_line_impedance_is_checked_without_conductor_length(make_triplets):
     network = lines_network(make_triplets, [("L1", 1, 60, 330)], with_length=False)
 

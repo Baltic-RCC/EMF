@@ -253,8 +253,9 @@ def cgm_metadata(content_reference="EMFOS/RMM/BA/cgm.zip"):
 def fake_report_generators():
     with mock.patch.object(model_quality, "generate_quality_report", return_value={"quality": "good"}) as quality, \
             mock.patch.object(model_quality, "get_system_metrics", return_value={"total_load": 100.0}) as statistics, \
-            mock.patch.object(model_quality, "get_tieflow_data", return_value=pd.DataFrame()):
-        yield SimpleNamespace(quality=quality, statistics=statistics)
+            mock.patch.object(model_quality, "get_tieflow_data", return_value=pd.DataFrame()), \
+            mock.patch.object(model_quality, "collect_model_outages", return_value=[]) as outages:
+        yield SimpleNamespace(quality=quality, statistics=statistics, outages=outages)
 
 
 def test_igm_quality_report_is_sent_with_common_metadata(handler, microgrid_be_igm, microgrid_boundary):
@@ -347,6 +348,46 @@ def test_one_failing_report_does_not_block_the_other(handler, fake_report_genera
     handler.handle(json.dumps(cgm_metadata()).encode(), properties("CGM"))
 
     assert set(sent_reports(handler)) == {getattr(model_quality, sent_index)}
+
+
+def test_model_outages_are_sent_one_document_each_with_common_metadata(handler, fake_report_generators,
+                                                                       microgrid_be_igm):
+    fake_report_generators.outages.return_value = [{"grid_id": "L1", "name": "L1 name"}, {"grid_id": "G1", "name": "G1 name"}]
+    handler.minio_service.download_object.return_value = cgm_zip(microgrid_be_igm)
+
+    handler.handle(json.dumps(cgm_metadata()).encode(), properties("CGM"))
+
+    common_metadata = set_common_metadata(cgm_metadata(), "CGM")
+    handler.elastic_service.send_to_elastic_bulk.assert_called_once_with(
+        index=model_quality.ELK_OUTAGES_INDEX, json_message_list=[{"grid_id": "L1", "name": "L1 name", **common_metadata},
+                                                                 {"grid_id": "G1", "name": "G1 name", **common_metadata}])
+
+
+@pytest.mark.parametrize("object_type, area_or_tso, collected", [
+    ("CGM", "BA", True), ("CGM", "EU", False), ("IGM", "LITGRID", True), ("IGM", "ELIA", False)])
+def test_outages_are_collected_on_ba_cgms_and_outage_tso_igms(handler, fake_report_generators, microgrid_be_igm,
+                                                              microgrid_boundary, object_type, area_or_tso, collected):
+    if object_type == "CGM":
+        handler.minio_service.download_object.return_value = cgm_zip(microgrid_be_igm)
+        message = {**cgm_metadata(), "pmd:Area": area_or_tso}
+    else:
+        message = [{**igm_message_metadata(microgrid_be_igm), "pmd:TSO": area_or_tso}]
+    with mock.patch.object(model_quality.models, "get_content", return_value=microgrid_be_igm), \
+            mock.patch.object(model_quality.models, "get_latest_boundary", return_value=microgrid_boundary):
+        handler.handle(json.dumps(message).encode(), properties(object_type))
+
+    assert fake_report_generators.outages.called is collected
+    handler.elastic_service.send_to_elastic_bulk.assert_not_called()  # no outages
+
+
+def test_outage_collection_failure_does_not_block_reports(handler, fake_report_generators, microgrid_be_igm):
+    fake_report_generators.outages.side_effect = ConnectionError("elastic down")
+    handler.minio_service.download_object.return_value = cgm_zip(microgrid_be_igm)
+
+    handler.handle(json.dumps(cgm_metadata()).encode(), properties("CGM"))
+
+    assert set(sent_reports(handler)) == {model_quality.ELK_QUALITY_INDEX, model_quality.ELK_STATISTICS_INDEX}
+    handler.elastic_service.send_to_elastic_bulk.assert_not_called()
 
 
 def test_unknown_object_type_is_not_processed(handler, fake_report_generators):

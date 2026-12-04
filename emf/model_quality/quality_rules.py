@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+import networkx as nx
 import config
 import logging
 import json
@@ -8,6 +9,10 @@ from emf.common.helpers.statistics import get_tieflow_data, type_tableview_merge
 
 logger = logging.getLogger(__name__)
 parse_app_properties(caller_globals=globals(), path=config.paths.model_quality.model_quality)
+
+# Equipment that does not keep a node live on its own
+PASSIVE_EQUIPMENT = ('LinearShuntCompensator', 'NonlinearShuntCompensator', 'StaticVarCompensator', 'BusbarSection',
+                     'Junction', 'GroundDisconnector', 'Ground', 'PetersenCoil', 'EquivalentShunt')
 
 
 def get_uap_outages_from_scenario_time(handler, time_horizon: str, model_timestamp: str, eic_mrid_map: pd.DataFrame,
@@ -44,20 +49,47 @@ def get_uap_outages_from_scenario_time(handler, time_horizon: str, model_timesta
 
 def get_model_elements(network) -> pd.DataFrame:
     """Connection state of conducting equipment as pypowsybl bus-breaker import sees it, with nominal voltage and
-    country of its model side. A line at a boundary node is connected only when both of its ends are"""
+    country of its model side. A line at a boundary node is connected only when both of its ends are.
+    out / half_open: all / some ends dead, for open terminals and open breakers alike. An end is dead when its terminal
+    is disconnected, its node has no path to a boundary node, or its node holds nothing else that keeps it live.
+    A line at a boundary node is out when any end is dead"""
     terminals = network.type_tableview('Terminal')
     nodes = network.type_tableview('TopologicalNode')
     boundary_nodes = nodes.index[nodes['TopologicalNode.boundaryPoint'] == 'true']
     at_boundary = terminals['Terminal.TopologicalNode'].isin(boundary_nodes)
 
+    # Live terminals join their nodes into islands, an island is energized when it reaches a boundary node
+    equipment, node = terminals['Terminal.ConductingEquipment'], terminals['Terminal.TopologicalNode']
+    switches = network[network['KEY'] == 'Switch.open']
+    open_switches = switches.loc[switches['VALUE'].str.lower() == 'true', 'ID']
+    live = (terminals['ACDCTerminal.connected'].str.lower().eq('true').fillna(False).astype(bool) & node.notna() &
+            ~equipment.isin(open_switches))
+    graph = nx.from_edgelist(zip(node[live], node[live].groupby(equipment[live]).transform('first')))
+    boundary = set(boundary_nodes)
+    # A self-supplied part of the grid without boundary points counts as dead
+    energized = set().union(*(island for island in nx.connected_components(graph) if not boundary.isdisjoint(island)))
+
+    # Equipment keeps its nodes live when it joins two nodes or is a single-terminal unit, load or injection
+    types = network[network['KEY'] == 'Type'].drop_duplicates('ID').set_index('ID')['VALUE']
+    joins = node[live].groupby(equipment[live]).nunique().gt(1)
+    single = equipment.value_counts().reindex(joins.index).eq(1)
+    keeps_live = (joins | single) & ~joins.index.map(types).isin(PASSIVE_EQUIPMENT)
+    supporting = live & equipment.isin(keeps_live[keeps_live].index)
+    others = node.map(equipment[supporting].groupby(node[supporting]).nunique()).fillna(0) - supporting.astype(int)
+    dead = ~live | ~node.isin(energized) | (others.le(0) & ~at_boundary)
+
     elements = pd.DataFrame({
         'grid_id': terminals['Terminal.ConductingEquipment'],
         'connected': terminals['ACDCTerminal.connected'].str.lower() == 'true',
+        'dead': dead,
         'boundary_node': terminals['Terminal.TopologicalNode'].where(at_boundary),
         'model_node': terminals['Terminal.TopologicalNode'].mask(at_boundary),
     }).groupby('grid_id').agg(all_connected=('connected', 'all'), any_connected=('connected', 'any'),
+                              out=('dead', 'all'), half_open=('dead', 'any'),
                               boundary_node=('boundary_node', 'first'), model_node=('model_node', 'first'))
     elements['any_connected'] &= elements['all_connected'] | elements['boundary_node'].isna()
+    elements['out'] |= elements['half_open'] & elements['boundary_node'].notna()
+    elements['half_open'] &= ~elements['out']
 
     elements['nominal_v'] = elements['model_node'].map(nodes['TopologicalNode.BaseVoltage']).map(
         network.type_tableview('BaseVoltage')['BaseVoltage.nominalVoltage'])
@@ -177,12 +209,12 @@ def check_outage_inconsistencies(report, network, handler, model_metadata):
             logger.warning(f"Unable to map following outage mRIDs: {unmapped_area_outages['name'].values}")
         planned_outages = outages[outages['Area'].isin(outage_areas) & outages['mrid'].notna()].drop_duplicates('mrid')
 
-        # Disconnected lines, boundary lines and generators to be reconnected, as in merger outage update
+        # Out or half-open lines, boundary lines and generators to be reconnected, as in merger outage update
         elements = get_model_elements(network)
         lines = network.type_tableview('ACLineSegment')
         names = pd.concat([lines['IdentifiedObject.name'],
                            network.type_tableview('SynchronousMachine')['IdentifiedObject.name']])
-        model_outages = elements[elements.index.isin(names.index) & ~elements['all_connected'] &
+        model_outages = elements[elements.index.isin(names.index) & (elements['out'] | elements['half_open']) &
                                  (elements['nominal_v'] >= float(OUTAGE_MIN_NOMINAL_V))]
         in_outage_areas = model_outages['country'].isin(model_outage_areas)
         reconnect = model_outages[in_outage_areas & model_outages.index.isin(critical_elements['mrid'])]
@@ -202,8 +234,8 @@ def check_outage_inconsistencies(report, network, handler, model_metadata):
         reconnect = reconnect.assign(name=names.reindex(reconnect.index),
                                      eic=eics.reindex(reconnect.index).fillna(reconnect['boundary_eic']))
 
-        # Planned outage is applied when none of its terminals is connected, as after pypowsybl disconnect
-        planned_connected = planned_outages['mrid'].map(elements['any_connected'])
+        # Planned outage is applied when the element is out, by open terminals or open breakers
+        planned_connected = planned_outages['mrid'].map(~elements['out'])
         disconnect = planned_outages[planned_connected.eq(True)].rename(columns={'mrid': 'grid_id'})
         not_in_model = planned_outages[planned_connected.isna()]
 
@@ -223,6 +255,45 @@ def check_outage_inconsistencies(report, network, handler, model_metadata):
     return report
 
 
+def collect_model_outages(network: pd.DataFrame, handler, model_metadata: dict) -> list[dict]:
+    """Out or half-open lines from OUTAGE_MIN_NOMINAL_V and units in active UAP outages, in outage TSO areas"""
+    critical_elements = handler.elastic_service.get_docs_by_query(index='config-network', query={"match_all": {}},
+                                                                  size=10000, return_df=True)
+    outages = get_uap_outages_from_scenario_time(handler, time_horizon=model_metadata['pmd:timeHorizon'],
+                                                 model_timestamp=model_metadata['pmd:scenarioDate'],
+                                                 eic_mrid_map=critical_elements)
+    critical_elements['mrid'] = critical_elements['mrid'].str.lstrip('_')
+    outage_tsos = [tso.strip() for tso in OUTAGE_UPDATE_TSO_LIST.split(",") if tso.strip()]
+    areas = [area['area.code'] for area in json.load(config.paths.cgm_worker.config_areas_mapping)
+             if area.get('party.name') in outage_tsos]
+    excluded_eics = [eic.strip() for eic in OUTAGE_EXCLUDED_EICS.split(",") if eic.strip()]
+
+    elements = get_model_elements(network)
+    lines = network.type_tableview('ACLineSegment')
+    machines = network.type_tableview('SynchronousMachine')
+    planned = elements.index.isin(outages['mrid'])
+    selected = ((elements.index.isin(lines.index) & (elements['nominal_v'] >= float(OUTAGE_MIN_NOMINAL_V))) |
+                (elements.index.isin(machines.index) & planned))
+    elements = elements[selected & (elements['out'] | elements['half_open']) & elements['country'].isin(areas) &
+                        ~elements['boundary_eic'].isin(excluded_eics)]
+
+    names = pd.concat([lines['IdentifiedObject.name'], machines['IdentifiedObject.name']])
+    eics = critical_elements.drop_duplicates('mrid').set_index('mrid')['eic']
+    descriptions = outages.dropna(subset=['mrid']).drop_duplicates('mrid').set_index('mrid')['name']
+    rows = pd.DataFrame({
+        'name': names.reindex(elements.index),
+        'eic': eics.reindex(elements.index).fillna(elements['boundary_eic']),
+        'type': np.where(elements.index.isin(lines.index), 'ACLineSegment', 'SynchronousMachine'),
+        'nominal_v': elements['nominal_v'],
+        'area': elements['country'],
+        'half_open': elements['half_open'],
+        'planned': elements.index.isin(outages['mrid']),
+        'description': descriptions.reindex(elements.index),
+    }).rename_axis('grid_id').reset_index()
+
+    return rows.astype(object).where(rows.notna(), None).to_dict('records')
+
+
 def check_line_impedance(report, network):
     try:
         lines = type_tableview_merge(network, "ACLineSegment").rename(columns={'ACLineSegment.r': 'r',
@@ -239,9 +310,7 @@ def check_line_impedance(report, network):
                                    ['Id', 'BaseVoltage.nominalVoltage']],
                                left_on='BaseVoltage', right_on='Id')
         elements = elements[elements['BaseVoltage.nominalVoltage'] >= 110]
-        elements['r_total'] = elements['r'] * elements['Conductor.length']
-        elements['x_total'] = elements['x'] * elements['Conductor.length']
-        elements['x/r_ratio'] = elements['x_total'] / elements['r_total']
+        elements['x/r_ratio'] = elements['x'] / elements['r']
 
         impedance_data = elements.rename(columns={'ID': 'grid_id', 'Type': 'type', 'IdentifiedObject.name': 'name'})
 
