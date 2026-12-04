@@ -9,6 +9,7 @@ from triplets.rdf_parser import load_all_to_dataframe
 from emf.common.helpers.statistics import get_system_metrics, get_tieflow_data
 from emf.model_quality.quality_functions import generate_quality_report, process_zipped_cgm, set_common_metadata, \
     cache_tableviews
+from emf.model_quality.quality_rules import collect_model_outages
 
 logger = logging.getLogger(__name__)
 
@@ -113,3 +114,15 @@ class HandlerModelQuality:
                 logger.error(f"Validation report sending to Elastic failed: {error}", exc_info=True)
         else:
             logger.error("Error, quality report generator failed, data not sent")
+
+        # Send outages present in the model, one document per outage
+        if (object_type == 'CGM' and model_metadata['pmd:Area'] in CGM_TYPE or
+                object_type == 'IGM' and model_metadata['pmd:TSO'] in OUTAGE_UPDATE_TSO_LIST.split(',')):
+            try:
+                outages = collect_model_outages(network, self, model_metadata)
+                if outages:
+                    self.elastic_service.send_to_elastic_bulk(
+                        index=ELK_OUTAGES_INDEX, json_message_list=[{**outage, **common_metadata} for outage in outages])
+                    logger.info(f"{len(outages)} model outages sent to elastic index: '{ELK_OUTAGES_INDEX}'")
+            except Exception as error:
+                logger.error(f"Model outages collection or sending to Elastic failed: {error}", exc_info=True)

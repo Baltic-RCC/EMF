@@ -1,3 +1,4 @@
+import json
 from unittest import mock
 
 import pandas as pd
@@ -179,160 +180,366 @@ def test_crossborder_check_is_not_evaluated_without_tieflows(make_triplets):
 
 # --- outages vs ELK
 
-def outage(eic, name, start="2025-07-01T00:00:00Z", end="2025-07-10T00:00:00Z", outage_type="OUT",
-           report_date="2025-07-05T08:00:00", last_change="2025-07-04T00:00:00"):
-    return {"eic": eic, "name": name, "start_date": start, "end_date": end, "outage_type": outage_type,
-            "reportParsedDate": report_date, "date_of_last_change": last_change, "Merge": "week"}
+REPORT_DATE = "2025-07-05T08:00:00.000Z"
+
+
+def outage(name, mrid="None", eic=None, start="2025-07-01T00:00:00Z", end="2025-07-10T00:00:00Z", area="Lithuania",
+           asset_type="LINE", outage_type="OUT"):
+    return {"name": name, "mrid": mrid, "eic": eic, "start_date": start, "end_date": end, "Area": area,
+            "asset_type": asset_type, "outage_type": outage_type, "Merge": "week", "reportParsedDate": REPORT_DATE}
 
 
 def eic_mrid_map(*eics):
-    return pd.DataFrame({"eic": list(eics), "mrid": [f"_mrid_{eic}" for eic in eics]})
+    return pd.DataFrame({"eic": list(eics), "mrid": [f"_mrid_{eic}" for eic in eics]}, dtype=object)
 
 
-def outages_handler(outages):
-    return elastic_handler({"opc-outages-baltics*": pd.DataFrame(outages)})
+def outages_handler(outages, critical_elements=None):
+    """Handler returning outages as the latest UAP batch and critical_elements as config-network"""
+    handler = elastic_handler({"opc-outages-baltics*": pd.DataFrame(outages), "config-network": critical_elements})
+    handler.elastic_service.client.search.return_value = {
+        "hits": {"hits": [{"fields": {"reportParsedDate": [REPORT_DATE]}}]}}
+    return handler
 
 
-def test_outages_active_at_scenario_time_are_mapped_to_mrids():
+def uap_outages(handler, time_horizon="1D", mrid_map=None):
+    return get_uap_outages_from_scenario_time(handler, time_horizon, SCENARIO["pmd:scenarioDate"],
+                                              eic_mrid_map() if mrid_map is None else mrid_map)
+
+
+def test_outages_active_at_scenario_time_are_used():
     handler = outages_handler([
-        outage("E1", "active"),
-        outage("E2", "not started yet", start="2025-07-07T00:00:00Z"),
-        outage("E3", "already ended", end="2025-07-06T09:00:00Z"),
-        outage("E4", "no mrid"),
+        outage("active", mrid="_m1"),
+        outage("special switching state", mrid="_m2", outage_type="SSS"),
+        outage("not started yet", mrid="_m3", start="2025-07-07T00:00:00Z"),
+        outage("already ended", mrid="_m4", end="2025-07-06T09:00:00Z"),
+        outage("other area", mrid="_m5", area="Poland"),
+        outage("generation unit", mrid="_m6", asset_type="PROD"),
     ])
 
-    result = get_uap_outages_from_scenario_time(handler, "1D", "2025-07-06T09:30:00Z", eic_mrid_map("E1", "E2", "E3"))
-
-    mrids = result.set_index("eic")["mrid"]
-    assert sorted(mrids.index) == ["E1", "E4"]
-    assert mrids["E1"] == "_mrid_E1"
-    assert pd.isna(mrids["E4"])
+    assert uap_outages(handler)["name"].tolist() == ["active", "special switching state", "other area"]
 
 
-def test_outages_only_out_and_sss_types_from_latest_report_are_used():
+def test_outage_mrid_comes_from_uap_or_is_mapped_by_eic():
+    ignored_eic = quality_rules.OUTAGE_IGNORED_UNMAPPED_EICS.split(",")[0]
     handler = outages_handler([
-        outage("E1", "out"),
-        outage("E2", "sss", outage_type="SSS"),
-        outage("E3", "other type", outage_type="PLANNED"),
-        outage("E4", "older report", report_date="2025-07-04T08:00:00"),
+        outage("own mrid", mrid="_m1", eic="E1"),
+        outage("mapped by eic", eic="E2"),
+        outage("unmapped", eic="E3"),
+        outage("ignored unmapped", eic=ignored_eic),
     ])
 
-    result = get_uap_outages_from_scenario_time(handler, "1D", "2025-07-06T09:30:00Z", eic_mrid_map("E1", "E2", "E3", "E4"))
+    mrids = uap_outages(handler, mrid_map=eic_mrid_map("E1", "E2")).set_index("name")["mrid"]
 
-    assert sorted(result["eic"]) == ["E1", "E2"]
-
-
-def test_outage_latest_change_wins_for_duplicated_element():
-    handler = outages_handler([
-        outage("E1", "old version", end="2025-07-05T00:00:00Z", last_change="2025-07-03T00:00:00"),
-        outage("E1", "new version", end="2025-07-10T00:00:00Z", last_change="2025-07-04T12:00:00"),
-        outage("E2", "new version ended", end="2025-07-05T00:00:00Z", last_change="2025-07-04T12:00:00"),
-        outage("E2", "old version", end="2025-07-10T00:00:00Z", last_change="2025-07-03T00:00:00"),
-    ])
-
-    result = get_uap_outages_from_scenario_time(handler, "1D", "2025-07-06T09:30:00Z", eic_mrid_map("E1", "E2"))
-
-    assert result[["eic", "name"]].to_dict("records") == [{"eic": "E1", "name": "new version"}]
+    assert mrids.fillna("missing").to_dict() == {"own mrid": "m1", "mapped by eic": "mrid_E2", "unmapped": "missing",
+                                                 "ignored unmapped": "missing"}
 
 
-def test_brell_lines_are_excluded_from_outages():
-    brell_line = quality_rules.BRELL_LINES.split(",")[0]
-    handler = outages_handler([outage("E1", "baltic line"), outage(brell_line, "BRELL line")])
-
-    result = get_uap_outages_from_scenario_time(handler, "1D", "2025-07-06T09:30:00Z", eic_mrid_map("E1", brell_line))
-
-    assert result["eic"].tolist() == ["E1"]
-
-
-def test_no_outages_returns_empty_frame():
-    handler = elastic_handler({"opc-outages-baltics*": pd.DataFrame()})
-
-    result = get_uap_outages_from_scenario_time(handler, "1D", "2025-07-06T09:30:00Z", eic_mrid_map("E1"))
-
-    assert result.empty
-    assert {"eic", "name", "mrid"} <= set(result.columns)
-
-
-@pytest.mark.parametrize("time_horizon, merge_types, lookback", [
-    ("1D", ["week"], "now-2w"),
-    ("2D", ["week"], "now-2w"),
-    ("ID", ["week"], "now-2w"),
-    ("09", ["week"], "now-2w"),
-    ("WK", ["week"], "now-2w"),
-    ("MO", ["week", "month"], "now-4w"),
-    ("YR", ["year"], "now-4M"),
+@pytest.mark.parametrize("time_horizon, merge_type", [
+    ("1D", "Week"), ("2D", "Week"), ("ID", "Week"), ("09", "Week"), ("WK", "Week"), ("MO", "Month"), ("YR", "Year"),
 ])
-def test_outage_query_depends_on_time_horizon(time_horizon, merge_types, lookback):
-    handler = elastic_handler({"opc-outages-baltics*": pd.DataFrame()})
+def test_outages_come_from_latest_uap_of_time_horizon(time_horizon, merge_type):
+    handler = outages_handler([outage("active", mrid="_m1")])
 
-    get_uap_outages_from_scenario_time(handler, time_horizon, "2025-07-06T09:30:00Z", eic_mrid_map("E1"))
+    uap_outages(handler, time_horizon)
 
-    query = handler.elastic_service.get_docs_by_query.call_args.kwargs["query"]["bool"]
-    assert {"terms": {"Merge": merge_types}} in query["must"]
-    assert query["filter"][0]["range"]["reportParsedDate"]["gte"] == lookback
-
-
-def test_outage_query_rejects_unknown_time_horizon():
-    handler = elastic_handler({"opc-outages-baltics*": pd.DataFrame()})
-    mrid_map = eic_mrid_map("E1")
-
-    with pytest.raises(TypeError, match="Incorrect time horizon"):
-        get_uap_outages_from_scenario_time(handler, "XX", "2025-07-06T09:30:00Z", mrid_map)
+    search = handler.elastic_service.client.search.call_args.kwargs
+    assert search["query"] == {"bool": {"must": [{"match": {"Merge": merge_type}}]}}
+    assert (search["size"], search["sort"]) == (1, [{"reportParsedDate": {"order": "desc"}}])
+    assert handler.elastic_service.get_docs_by_query.call_args.kwargs["query"] == {"bool": {"must": [
+        {"match": {"reportParsedDate": REPORT_DATE}}, {"match": {"Merge": merge_type}}]}}
 
 
-def node_breaker_line(line, end_1_connected=True, end_2_connected=True):
-    rows = cim_object(line, "ACLineSegment", {"IdentifiedObject.name": f"{line} name"})
-    for end, connected in ((1, end_1_connected), (2, end_2_connected)):
-        rows += cim_object(f"{line}_t{end}", "Terminal", {"IdentifiedObject.name": f"{line} T{end}",
-                                                           "Terminal.ConductingEquipment": line,
-                                                           "Terminal.ConnectivityNode": f"{line}_cn{end}",
-                                                           "ACDCTerminal.connected": str(connected).lower()})
-        rows += cim_object(f"{line}_cn{end}", "ConnectivityNode", {"IdentifiedObject.name": f"{line} N{end}"})
+def grid_node(country, voltage):
+    """Topological node of a voltage level in given country"""
+    return (cim_object(f"gr_{country}", "GeographicalRegion", {"IdentifiedObject.name": country}) +
+            cim_object(f"sgr_{country}", "SubGeographicalRegion", {"SubGeographicalRegion.Region": f"gr_{country}"}) +
+            cim_object(f"ss_{country}", "Substation", {"Substation.Region": f"sgr_{country}"}) +
+            cim_object(f"bv_{voltage}", "BaseVoltage", {"BaseVoltage.nominalVoltage": voltage}) +
+            cim_object(f"vl_{country}_{voltage}", "VoltageLevel", {"VoltageLevel.Substation": f"ss_{country}"}) +
+            cim_object(f"tn_{country}_{voltage}", "TopologicalNode", {
+                "TopologicalNode.BaseVoltage": f"bv_{voltage}",
+                "TopologicalNode.ConnectivityNodeContainer": f"vl_{country}_{voltage}"}))
+
+
+def grid_element(element, nodes, connected, equipment_type="ACLineSegment"):
+    """Equipment with a terminal on each node"""
+    rows = cim_object(element, equipment_type, {"IdentifiedObject.name": f"{element} name"})
+    for end, (node, end_connected) in enumerate(zip(nodes, connected), start=1):
+        rows += cim_object(f"{element}_t{end}", "Terminal", {"Terminal.ConductingEquipment": element,
+                                                             "Terminal.TopologicalNode": node,
+                                                             "ACDCTerminal.connected": str(end_connected).lower()})
     return rows
 
 
-@pytest.fixture
-def outage_network(make_triplets):
-    rows = node_breaker_line("L1")  # outage reported, but in service in the model
-    rows += node_breaker_line("L2", end_2_connected=False)  # outage reported, open in the model
-    rows += node_breaker_line("L3")  # no outage, in service
-    rows += node_breaker_line("L4", end_2_connected=False)  # no outage, but open in the model
-    rows += node_breaker_line("L5", False, False)  # not a critical element
-    return make_triplets(rows)
+def line(element, country="LT", voltage=330, connected=(True, True)):
+    node = f"tn_{country}_{voltage}"
+    return grid_node(country, voltage) + grid_element(element, [node, node], connected)
 
 
-def outage_check_handler(outages):
-    critical_elements = pd.DataFrame({"eic": ["E1", "E2", "E3", "E4"], "mrid": ["_L1", "_L2", "_L3", "_L4"]})
-    return elastic_handler({"config-network": critical_elements, "opc-outages-baltics*": pd.DataFrame(outages)})
+def tie_line_half(element, xnode, country="LT", voltage=330, connected=False):
+    """Line from a node in given country to boundary node xnode, connected on boundary side"""
+    return grid_node(country, voltage) + grid_element(element, [f"tn_{country}_{voltage}", xnode], [connected, True])
 
 
-def test_outage_inconsistencies_compare_model_status_with_reported_outages(outage_network):
-    handler = outage_check_handler([outage("E1", "L1 outage"), outage("E2", "L2 outage")])
+def machine(element, country="LT", voltage=330, connected=True):
+    return grid_node(country, voltage) + grid_element(element, [f"tn_{country}_{voltage}"], [connected],
+                                                      "SynchronousMachine")
 
-    report = check_outage_inconsistencies({}, outage_network, handler, SCENARIO)
 
+def boundary_node(xnode, eic):
+    return cim_object(xnode, "TopologicalNode", {"IdentifiedObject.energyIdentCodeEic": eic,
+                                                 "TopologicalNode.boundaryPoint": "true"})
+
+
+def outage_grid(make_triplets, *elements):
+    """Grid of given elements plus a boundary node and a generator, as every CGM has, each tn_ node fed by a tie line"""
+    rows = boundary_node("xn_0", "10T-XN-0") + machine("G0", voltage=10)
+    for element in elements:
+        rows += element
+    for node in {row[0] for row in rows if row[1:] == ("Type", "TopologicalNode") and row[0].startswith("tn_")}:
+        rows += feeder(*node.split("_")[1:])
+    return make_triplets(rows).drop_duplicates()
+
+
+def check_outages(network, outages, critical_elements=()):
+    """Outage check with given UAP outages and config-network entries of given model elements"""
+    config_network = pd.DataFrame({"eic": [f"E_{element}" for element in critical_elements],
+                                   "mrid": [f"_{element}" for element in critical_elements]}, dtype=object)
+    return check_outage_inconsistencies({}, network, outages_handler(outages, config_network), SCENARIO)
+
+
+def expected_states(report):
+    return {item["grid_id"]: item["expected"] for item in report["outage_inconsistencies"]}
+
+
+def test_planned_outages_are_expected_off_and_other_open_critical_elements_on(make_triplets):
+    network = outage_grid(make_triplets,
+                          line("L1"),  # planned, in service
+                          line("L2", connected=(True, False)),  # planned, open on one side only
+                          line("L3", connected=(False, False)),  # planned, open
+                          line("L4", connected=(True, False)),  # critical, open on one side
+                          line("L5", connected=(False, False)),  # open, not critical
+                          line("L6", voltage=110, connected=(False, False)),  # critical, below min nominal voltage
+                          line("L7", country="PL", connected=(False, False)),  # critical, outside outage areas
+                          machine("G1", connected=False))  # critical, open
+    outages = [outage("L1 outage", mrid="_L1", eic="E_L1"), outage("L2 outage", mrid="_L2"),
+               outage("L3 outage", mrid="_L3")]
+
+    report = check_outages(network, outages, ["L4", "L6", "L7", "G1"])
+
+    assert expected_states(report) == {"L1": "disconnected", "L2": "disconnected", "L4": "connected",
+                                       "G1": "connected"}
+    entries = {item["grid_id"]: item for item in report["outage_inconsistencies"]}
+    assert entries["L1"] == {"name": "L1 outage", "grid_id": "L1", "eic": "E_L1", "expected": "disconnected"}
+    assert entries["L4"] == {"name": "L4 name", "grid_id": "L4", "eic": "E_L4", "expected": "connected"}
+    assert report["outage_unmapped"] == []
     assert report["outage_check"] is False
-    inconsistencies = {item["grid_id"]: item for item in report["outage_inconsistencies"]}
-    assert inconsistencies.keys() == {"L1", "L4"}
-    assert inconsistencies["L1"] == {"name": "L1 name", "grid_id": "L1",
-                                     "line_end_1_connected": True, "line_end_2_connected": True}
-    assert {inconsistencies["L4"]["line_end_1_connected"], inconsistencies["L4"]["line_end_2_connected"]} == {True, False}
 
 
-def test_outage_check_passes_when_model_matches_outages(outage_network):
-    handler = outage_check_handler([outage("E2", "L2 outage"), outage("E4", "L4 outage")])
+def test_open_paired_tie_lines_are_expected_on_unless_neighbour_half_is_out_or_unverifiable(make_triplets):
+    network = outage_grid(make_triplets,
+                          boundary_node("xn_1", "10T-LT-LV-1"), tie_line_half("T1", "xn_1"),
+                          tie_line_half("T2", "xn_1", country="LV"),  # both halves in outage areas
+                          boundary_node("xn_2", "10T-LT-PL-2"), tie_line_half("T3", "xn_2", voltage=400),
+                          tie_line_half("T4", "xn_2", country="PL", voltage=400),  # neighbour half in outage
+                          boundary_node("xn_3", "10T-LT-PL-3"), tie_line_half("T5", "xn_3"),
+                          tie_line_half("T6", "xn_3", country="PL"),  # neighbour half with unmapped outage
+                          boundary_node("xn_4", "10T-LT-RU-00001W"), tie_line_half("T7", "xn_4"),
+                          tie_line_half("T8", "xn_4", country="RU"),  # excluded border line
+                          boundary_node("xn_5", "10T-LT-PL-5"), tie_line_half("T9", "xn_5"))  # not paired
+    outages = [outage("T4 outage", mrid="_T4", area="Poland"), outage("T6 outage", eic="10T-LT-PL-3", area="Poland")]
 
-    report = check_outage_inconsistencies({}, outage_network, handler, SCENARIO)
+    report = check_outages(network, outages)
 
-    assert report == {"outage_inconsistencies": [], "outage_check": True}
+    assert expected_states(report) == {"T1": "connected", "T2": "connected", "T3": "connected", "T5": "connected"}
+    assert {item["grid_id"]: item["eic"] for item in report["outage_inconsistencies"]}["T1"] == "10T-LT-LV-1"
 
 
-def test_outage_check_is_not_evaluated_when_elastic_fails(outage_network):
+def test_planned_outages_without_mrid_or_missing_in_model_are_unmapped(make_triplets, caplog):
+    network = outage_grid(make_triplets, line("L1", connected=(False, False)))
+    ignored_eic = quality_rules.OUTAGE_IGNORED_UNMAPPED_EICS.split(",")[0]
+    outages = [outage("L1 outage", mrid="_L1"), outage("no mrid", eic="E9"),
+               outage("not in model", mrid="_X1", eic="E10"), outage("ignored unmapped", eic=ignored_eic),
+               outage("other area", eic="E11", area="Poland")]
+
+    report = check_outages(network, outages)
+
+    assert report["outage_unmapped"] == [{"name": "no mrid", "grid_id": None, "eic": "E9"},
+                                         {"name": "not in model", "grid_id": "X1", "eic": "E10"}]
+    assert report["outage_inconsistencies"] == []
+    assert report["outage_check"] is False
+    assert "['no mrid']" in caplog.text
+
+
+def test_outage_check_passes_when_model_matches_outages(make_triplets):
+    network = outage_grid(make_triplets, line("L1", connected=(False, False)), line("L2"))
+
+    report = check_outages(network, [outage("L1 outage", eic="E_L1")], ["L1", "L2"])
+
+    assert report == {"outage_inconsistencies": [], "outage_unmapped": [], "outage_check": True}
+
+
+def test_outage_check_sees_outages_modelled_with_open_breakers(make_triplets):
+    bays = [cim_object(node, "TopologicalNode", {"TopologicalNode.BaseVoltage": "bv_330",
+                                                 "TopologicalNode.ConnectivityNodeContainer": "vl_LT_330"})
+            for node in ("C1", "C2", "C3", "C4")]
+    network = outage_grid(make_triplets, line("L0"), *bays,
+                          grid_element("L1", ["C1", "C2"], [True, True]) +  # planned
+                          breaker("B1", ["C1", "tn_LT_330"]) + breaker("B2", ["C2", "tn_LT_330"]),
+                          grid_element("L2", ["C3", "C4"], [True, True]) +  # critical
+                          breaker("B3", ["C3", "tn_LT_330"]) + breaker("B4", ["C4", "tn_LT_330"]))
+
+    report = check_outages(network, [outage("L1 outage", mrid="_L1")], ["L2"])
+
+    assert expected_states(report) == {"L2": "connected"}
+
+
+def test_outage_check_is_not_evaluated_when_elastic_fails(make_triplets):
     handler = elastic_handler({"config-network": ConnectionError("elastic down")})
 
-    report = check_outage_inconsistencies({}, outage_network, handler, SCENARIO)
+    report = check_outage_inconsistencies({}, outage_grid(make_triplets), handler, SCENARIO)
 
-    assert report == {"outage_inconsistencies": None, "outage_check": None}
+    assert report == {"outage_inconsistencies": None, "outage_unmapped": None, "outage_check": None}
+
+
+def breaker(element, nodes, is_open=True, equipment_type="Breaker"):
+    return grid_element(element, nodes, [True, True], equipment_type) + [(element, "Switch.open", str(is_open).lower())]
+
+
+def test_elements_are_out_or_half_open_by_open_terminals_or_open_breakers(make_triplets):
+    """Substations A and B are fed over tie line T1, other nodes are line bays and units behind breakers"""
+    network = make_triplets(
+        grid_node("LT", 330) + boundary_node("xn_1", "10T-X-1") + boundary_node("xn_2", "10T-X-2") +
+        grid_element("T1", ["A", "xn_1"], [True, True]) + grid_element("LD", ["B"], [True], "EnergyConsumer") +
+        grid_element("L1", ["A", "B"], [True, True]) +
+        grid_element("L2", ["A", "B"], [False, False]) +
+        grid_element("L3", ["A", "B"], [True, False]) +
+        # breakers open on both ends, line reactor and closed earthing switch in the bays
+        grid_element("L4", ["C1", "C2"], [True, True]) + breaker("BR4a", ["C1", "A"]) + breaker("BR4b", ["C2", "B"]) +
+        grid_element("SH4", ["C1"], [True], "LinearShuntCompensator") +
+        breaker("GD4", ["C2", "GN"], is_open=False, equipment_type="GroundDisconnector") +
+        grid_element("GR4", ["GN"], [True], "Ground") +
+        grid_element("L5", ["A", "D"], [True, True]) + breaker("BR5", ["D", "B"]) +  # breaker open on one end
+        grid_element("L6", ["K", "B"], [True, True]) + breaker("BR6", ["K", "A"], is_open=False) +  # closed breaker
+        # line in two sections, breakers open on both ends
+        grid_element("S1", ["C3", "J"], [True, True]) + grid_element("S2", ["J", "C4"], [True, True]) +
+        breaker("BR7a", ["C3", "A"]) + breaker("BR7b", ["C4", "B"]) +
+        grid_element("T2", ["F", "xn_2"], [True, True]) + breaker("BR8", ["F", "A"]) +  # tie line open on own side
+        # unit with its own load behind an open breaker on the transformer high-voltage side
+        grid_element("G1", ["U1"], [True], "SynchronousMachine") + grid_element("AUX1", ["U1"], [True], "EnergyConsumer") +
+        grid_element("TR1", ["U1", "E1"], [True, True], "PowerTransformer") + breaker("BR9", ["E1", "A"]) +
+        grid_element("G2", ["U2"], [True], "SynchronousMachine") +
+        grid_element("TR2", ["U2", "A"], [True, True], "PowerTransformer"))
+
+    elements = quality_rules.get_model_elements(network)
+
+    states = elements.loc[["L1", "L2", "L3", "L4", "L5", "L6", "S1", "S2", "T1", "T2", "G1", "G2"]]
+    assert set(states.index[states["out"]]) == {"L2", "L4", "S1", "S2", "T2", "G1"}
+    assert set(states.index[states["half_open"]]) == {"L3", "L5"}
+
+
+def feeder(country="LT", voltage=330):
+    """Tie line and load keeping the node of given country and voltage live"""
+    xnode = f"xn_{country}_{voltage}"
+    return (boundary_node(xnode, f"10T-{country}-{voltage}") +
+            tie_line_half(f"F_{country}_{voltage}", xnode, country, voltage, connected=True) +
+            grid_element(f"LD_{country}_{voltage}", [f"tn_{country}_{voltage}"], [True], "EnergyConsumer"))
+
+
+def test_collected_outages_are_open_lines_and_planned_units_in_outage_areas(make_triplets):
+    network = make_triplets(
+        feeder() + feeder("LT", 110) + feeder("LT", 10) + feeder("PL", 400) +
+        line("L1") +  # in service
+        line("L2", connected=(False, False)) +
+        line("L3", connected=(True, False)) +  # planned, open on one end
+        line("L4", voltage=110, connected=(False, False)) +  # below min nominal voltage
+        line("L5", country="PL", voltage=400, connected=(False, False)) +  # outside outage areas
+        machine("G1", voltage=10, connected=False) +  # planned
+        machine("G2", voltage=10, connected=False) +  # not planned
+        boundary_node("xn_1", "10T-LT-LV-1") + tie_line_half("T1", "xn_1") +
+        boundary_node("xn_2", quality_rules.OUTAGE_EXCLUDED_EICS.split(",")[0]) + tie_line_half("T2", "xn_2")
+    ).drop_duplicates()
+    outages = [outage("L3 outage", mrid="_L3"), outage("G1 outage", mrid="_G1", asset_type="GEN")]
+    config_network = pd.DataFrame({"eic": ["E_L2"], "mrid": ["_L2"]}, dtype=object)
+
+    rows = quality_rules.collect_model_outages(network, outages_handler(outages, config_network), SCENARIO)
+
+    line_row = {"type": "ACLineSegment", "nominal_v": 330, "area": "LT", "half_open": False, "planned": False,
+                "eic": None, "description": None}
+    assert rows == [
+        {"grid_id": "G1", "name": "G1 name", "eic": None, "type": "SynchronousMachine", "nominal_v": 10, "area": "LT",
+         "half_open": False, "planned": True, "description": "G1 outage"},
+        {**line_row, "grid_id": "L2", "name": "L2 name", "eic": "E_L2"},
+        {**line_row, "grid_id": "L3", "name": "L3 name", "half_open": True, "planned": True,
+         "description": "L3 outage"},
+        {**line_row, "grid_id": "T1", "name": "T1 name", "eic": "10T-LT-LV-1"},
+    ]
+
+
+# MicroGrid boundary EICs of tie lines BE-Line_3/NL-Line_1 (380 kV) and BE-Line_1/NL-Line_4
+AL11_EIC, ST23_EIC = "10T-ES-PT-10004U", "10T-AT-DE-00016Z"
+
+
+@pytest.fixture
+def microgrid_cgm(microgrid_be_igm, microgrid_nl_igm, microgrid_boundary):
+    """MicroGrid BE and NL with tie line BE-Line_3/NL-Line_1 open on both sides, and line ids by name"""
+    from emf.common.helpers.opdm_objects import load_opdm_objects_to_triplets
+    network = load_opdm_objects_to_triplets([microgrid_be_igm, microgrid_nl_igm, microgrid_boundary])
+    ids = network.type_tableview("ACLineSegment").reset_index().set_index("IdentifiedObject.name")["ID"]
+    terminals = network.type_tableview("Terminal")
+    opened = terminals.index[terminals["Terminal.ConductingEquipment"].isin([ids["BE-Line_3"], ids["NL-Line_1"]])]
+    network.loc[network["ID"].isin(opened) & (network["KEY"] == "ACDCTerminal.connected"), "VALUE"] = "false"
+    return network, ids
+
+
+@pytest.mark.parametrize("settings, expected", [
+    pytest.param({}, {("BE-Line_3", "connected"), ("NL-Line_1", "connected"), ("BE-Line_1", "disconnected")},
+                 id="defaults"),
+    pytest.param({"OUTAGE_EXCLUDED_EICS": AL11_EIC}, {("BE-Line_3", "connected"), ("BE-Line_1", "disconnected")},
+                 id="excluded-border-line-keeps-neighbour-half"),
+    pytest.param({"OUTAGE_MIN_NOMINAL_V": "400"}, {("BE-Line_1", "disconnected")},
+                 id="model-outage-below-min-nominal-v"),
+    pytest.param({"OUTAGE_UPDATE_TSO_LIST": "TSO_WITHOUT_AREA"}, set(), id="tso-without-area"),
+])
+def test_outage_check_on_microgrid_matches_merger_outage_update(microgrid_cgm, monkeypatch, settings, expected):
+    """Same cases and results as the merger outage update test on MicroGrid"""
+    network, ids = microgrid_cgm
+    for name, value in {"OUTAGE_UPDATE_TSO_LIST": "ELIA", **settings}.items():
+        monkeypatch.setattr(quality_rules, name, value)
+    planned = outage("BE-Line_1", eic=ST23_EIC, area="Belgium", start="2014-06-01T00:00:00Z",
+                     end="2014-06-02T00:00:00Z")
+    config_network = pd.DataFrame({"eic": [AL11_EIC, ST23_EIC], "mrid": [ids["BE-Line_3"], ids["BE-Line_1"]]})
+
+    report = check_outage_inconsistencies({}, network, outages_handler([planned], config_network),
+                                          {"pmd:timeHorizon": "1D", "pmd:scenarioDate": "2014-06-01T10:30:00Z"})
+
+    assert {(item["name"], item["expected"]) for item in report["outage_inconsistencies"]} == expected
+
+
+def test_only_opened_lines_are_out_on_microgrid(microgrid_cgm):
+    network, ids = microgrid_cgm
+    elements = quality_rules.get_model_elements(network)
+    elements = elements[elements.index.isin(network.type_tableview("ACLineSegment").index.union(
+        network.type_tableview("SynchronousMachine").index))]
+
+    assert set(elements.index[elements["out"]]) == {ids["BE-Line_3"], ids["NL-Line_1"]}
+    assert not elements["half_open"].any()
+
+
+def test_collected_outages_on_microgrid_are_json_ready(microgrid_cgm, monkeypatch):
+    """Open BE half of tie line BE-Line_3/NL-Line_1 is listed, planned BE-Line_1 still in service is not"""
+    network, ids = microgrid_cgm
+    monkeypatch.setattr(quality_rules, "OUTAGE_UPDATE_TSO_LIST", "ELIA")
+    planned = outage("BE-Line_1", eic=ST23_EIC, area="Belgium", start="2014-06-01T00:00:00Z",
+                     end="2014-06-02T00:00:00Z")
+    config_network = pd.DataFrame({"eic": [ST23_EIC], "mrid": [ids["BE-Line_1"]]})
+
+    rows = quality_rules.collect_model_outages(network, outages_handler([planned], config_network),
+                                               {"pmd:timeHorizon": "1D", "pmd:scenarioDate": "2014-06-01T10:30:00Z"})
+
+    assert json.loads(json.dumps(rows)) == [{"grid_id": ids["BE-Line_3"], "name": "BE-Line_3", "eic": AL11_EIC,
+                                             "type": "ACLineSegment", "nominal_v": 380, "area": "BE",
+                                             "half_open": False, "planned": False, "description": None}]
 
 
 # --- line impedance
@@ -387,9 +594,6 @@ def test_line_impedance_only_checks_110kv_and_above(make_triplets, voltage, chec
     assert report["impedance_check"] is (not checked)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="x/r check needs the optional Conductor.length although ACLineSegment r/x are totals, "
-                          "so models without it are not checked")
 def test_line_impedance_is_checked_without_conductor_length(make_triplets):
     network = lines_network(make_triplets, [("L1", 1, 60, 330)], with_length=False)
 
