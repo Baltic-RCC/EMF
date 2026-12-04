@@ -156,6 +156,13 @@ def test_cgm_common_metadata_uses_merge_area_as_merge_type():
                         "minio_bucket": None}
 
 
+@pytest.mark.parametrize("object_type", ["IGM", "CGM"])
+def test_intraday_hour_time_horizon_is_reported_as_id(object_type):
+    metadata = set_common_metadata({**IGM_METADATA, "pmd:Area": "BA", "pmd:timeHorizon": "09"}, object_type)
+
+    assert (metadata["@time_horizon"], metadata["time_horizon_id"]) == ("ID", "09")
+
+
 def test_common_metadata_of_other_object_types_is_empty():
     assert set_common_metadata(IGM_METADATA, "BDS") == {}
 

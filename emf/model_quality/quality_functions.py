@@ -63,6 +63,11 @@ def set_common_metadata(model_metadata, object_type):
         # metadata['minio_bucket'] = opdm_object.get('minio-bucket', 'opde-confidential-models')
         metadata['minio_bucket'] = opdm_object.get('minio-bucket')
 
+    # Intraday models carry the hour as time horizon: report ID and keep the hour, as merge reports do
+    if metadata.get('@time_horizon', '').isdigit():
+        metadata['time_horizon_id'] = metadata['@time_horizon']
+        metadata['@time_horizon'] = 'ID'
+
     return metadata
 
 
