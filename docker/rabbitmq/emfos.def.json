@@ -48,6 +48,18 @@
       }
     },
     {
+      "name": "cgm.schedules.pevf-cgma",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "dev.null",
+        "x-delivery-limit": 3,
+        "x-message-ttl": 86400000,
+        "x-queue-type": "quorum"
+      }
+    },
+    {
       "name": "dead.letter.emf.tasks",
       "vhost": "/",
       "durable": true,
@@ -138,6 +150,26 @@
       "routing_key": "",
       "arguments": {
         "businessType": "ENTSOE-OPDM-Publish-IGM"
+      }
+    },
+    {
+      "source": "opde-from.edx",
+      "vhost": "/",
+      "destination": "cgm.schedules.pevf-cgma",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {
+        "businessType": "PSLC-EXPORT-ALL"
+      }
+    },
+    {
+      "source": "opde-from.edx",
+      "vhost": "/",
+      "destination": "cgm.schedules.pevf-cgma",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {
+        "businessType": "PEVF-EXPORT"
       }
     },
     {

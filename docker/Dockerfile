@@ -114,7 +114,7 @@ COPY config/ ./config/
 ENV PYTHONPATH="${PYTHONPATH}:/src"
 ENTRYPOINT ["python", "emf/model_quality/worker.py"]
 
-FROM ${BASE_IMAGE} as emfos-schedules-retriever
+FROM ${BASE_IMAGE} as emfos-schedule-retriever
 
 # Set working directory
 WORKDIR /src

@@ -84,6 +84,15 @@ services:
       # Merged models go to MinIO, metadata and merge reports to Elasticsearch - "None" disables forwarding
       OUTPUT_RMQ_EXCHANGE: "None"
 
+  schedule-retriever:
+    <<: *emf-worker
+    image: ${SCHEDULE_RETRIEVER_IMAGE:-docker.io/balticrcc/emfos-schedule-retriever:latest}
+    command: ["python", "emf/schedule_retriever/worker.py"]
+    environment:
+      <<: *emf-environment
+      # Converts IEC schedules (PEVF, CGMA) to JSON and stores them in Elasticsearch (emfos-schedules-YYYYMM)
+      RMQ_QUEUE: cgm.schedules.pevf-cgma
+
 networks:
   emf:
     name: emf

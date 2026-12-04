@@ -90,8 +90,8 @@ is usually up in about 2 minutes. After a `podman compose down`, run `podman com
 
 - headers exchanges `emf.merge.tasks` (alternate exchange `dev.null`), `opde-from.edx` and `dev.null`,
   which collects dead-lettered and unroutable messages into `dead.letter.emf.tasks` / `dead.letter.emf.models`
-- quorum queues `emf.merge.tasks.*`, `emf.object-storage.models.opdm`, `emf.validation.models.opdm`
-  and the two dead-letter queues
+- quorum queues `emf.merge.tasks.*`, `emf.object-storage.models.opdm`, `emf.validation.models.opdm`,
+  `cgm.schedules.pevf-cgma` (not bound - publish schedules to it directly) and the two dead-letter queues
 
 `infra-shovel.def.json` - dynamic shovels from the OPDE EDX broker (AMQP 1.0), whose `src-uri` is a placeholder
 (`amqp://opde-edx-host.example:6672`) - set the real broker URI locally, do not commit it. Until then the shovels
@@ -160,6 +160,7 @@ join their `emf` network (declared `external`) and read the Elasticsearch API ke
 | `model-retriever` | `balticrcc/emfos-model-retriever:latest`      | `emf.object-storage.models.opdm`  | `emf.validation.models.opdm` |
 | `model-validator` | `balticrcc/emfos-model-validator:latest`      | `emf.validation.models.opdm`      | - (Elasticsearch, MinIO)     |
 | `model-merger`    | `balticrcc/emfos-model-merger:latest`         | `emf.merge.tasks.cgm`             | - (Elasticsearch, MinIO)     |
+| `schedule-retriever` | `balticrcc/emfos-schedule-retriever:latest` | `cgm.schedules.pevf-cgma`        | - (Elasticsearch)            |
 
 ```
 podman compose up -d                                      # dependencies first
@@ -168,7 +169,7 @@ podman compose -f compose.services.yaml logs -f model-retriever
 podman compose -f compose.services.yaml down              # dependencies keep running
 ```
 
-- **Images** come from Docker Hub (override with `MODEL_*_IMAGE` in `.env`). The local `emf/` and `config/`
+- **Images** come from Docker Hub (override with `*_IMAGE` in `.env`). The local `emf/` and `config/`
   are mounted over the copies in the image, so code changes apply on restart without a rebuild.
 - **Startup**: the entrypoint waits for `.secrets/elasticsearch_api_key` and exports it as `ELK_TOKEN`. A worker
   started before RabbitMQ is ready exits and is restarted (`restart: unless-stopped`).
