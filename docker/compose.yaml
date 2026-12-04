@@ -118,8 +118,11 @@ services:
       KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-kibana}
       ELASTICSEARCH_API_KEY_NAME: ${ELASTICSEARCH_API_KEY_NAME:-emf-local}
       SECRETS_DIR: /secrets
+      CONFIG_DIR: /config
     volumes:
       - ./elasticsearch/init:/init:ro
+      # Reference data files (see elasticsearch/init/reference-data.txt)
+      - ../config:/config:ro
       - ./.secrets:/secrets
     depends_on:
       elasticsearch:

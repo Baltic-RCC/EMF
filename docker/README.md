@@ -15,7 +15,12 @@ docker/
 │   ├── infra-shovel.def.json  # definitions: shovels from OPDE EDX (AMQP 1.0) into the local broker
 │   └── init/                  # rabbitmq-init: imports *.def.json + app user
 ├── elasticsearch/
-│   └── init/                  # elasticsearch-init: ingest pipelines, index templates, reference indices, kibana_system, API key
+│   └── init/                  # elasticsearch-init: the files below, plus kibana_system password and API key
+│       ├── reference-indices.txt # empty indices EMF reads by name (dynamic mappings)
+│       ├── reference-data.txt #   data loaded into reference indices from files under config/
+│       ├── enrich-policies/   #   enrich policies used by ingest pipelines
+│       ├── ingest-pipelines/  #   ingest pipelines
+│       └── index-templates/   #   emfos-* index templates
 ├── kibana/
 │   └── init/                  # kibana-init: data views for EMF indices (data-views.txt)
 ├── minio/
@@ -102,12 +107,37 @@ Every exchange a binding refers to must be defined in the file, otherwise the wh
 possible in place - delete it in the management UI, or reset with `podman compose down -v`.
 
 **Elasticsearch** - `elasticsearch/init/`:
-- ingest pipelines from `ingest-pipelines/<name>.json` (none yet) - each file is the body of
-  `PUT _ingest/pipeline/<name>`; reference one from an index template with `"index.default_pipeline": "<name>"`
-- index templates `emfos-igm-validation`, `emfos-logs`, `emfos-merge-reports`, `emfos-opde-models`,
-  `emfos-schedules`, `emfos-tasks`, each matching `<name>*` (EMF writes monthly `<name>-YYYYMM` indices):
-  1 shard, 0 replicas, `@timestamp` as date. No ILM - indices are kept until deleted
-- empty reference indices from `reference-indices.txt` (EMF queries them by exact name)
+Reference indices get no mappings; Elasticsearch maps their fields dynamically when data comes in. Enrich
+policies, ingest pipelines and index templates use one `<name>.json` per object in a folder, where the file is the
+request body and its name is the object name. To add something, add a file or line and run
+`podman compose up elasticsearch-init`. Steps run in this order:
+1. Reference indices:
+   - `reference-indices.txt` - empty indices EMF queries by name, created only when missing, so data loaded into
+     them is kept. After the name, a line can include a body for `PUT /<index>`. `config-bds-lines` uses this to
+     map the match field of `map-bds-lines` before the index has data.
+   - `reference-data.txt` - `<index> <file under config/>` lines. On every run the index is deleted and recreated
+     from the file, a JSON array of objects (the repository `config/` folder is mounted to the init container).
+     Dotted keys such as `"area.name"` are stored as nested objects. `config-areas` is loaded from
+     `config/cgm_worker/config_areas_mapping.json`.
+2. `enrich-policies/<policy>.json` - body of `PUT /_enrich/policy/<policy>`. A policy is created only when
+   missing, because Elasticsearch can't update policies, and is executed on every run so it picks up new data
+   in its source indices. To change a policy, delete the pipelines that use it and the policy, then run the init
+   again. A policy whose source index has no data yet can't be created; the init logs a warning and goes on.
+   - `map-area-and-party-names` matches `area.eic` in `config-areas` and returns `area.name` and `party.name`.
+   - `map-bds-lines` matches `IdentifiedObject.energyIdentCodeEic` in `config-bds-lines` and returns
+     `IdentifiedObject.shortName`. That index is still empty, so line names stay empty.
+3. `ingest-pipelines/<pipeline>.json` - body of `PUT /_ingest/pipeline/<pipeline>`, overwritten on every run.
+   A pipeline with an `enrich` processor can only be created once its policies have been executed; otherwise the
+   init logs a warning and goes on. `emfos-schedules-eic-mapping` adds area, party and line names to schedules,
+   and needs both policies above. To use a pipeline from an index
+   template, set `"index.default_pipeline": "<pipeline>"` in it. Elasticsearch 8.19 rejects
+   `field_access_pattern` (9.x only), so leave it out of exported pipelines.
+4. `index-templates/<template>.json` - body of `PUT /_index_template/<template>`, overwritten on every run.
+   The templates are `emfos-igm-validation`, `emfos-logs`, `emfos-merge-reports`, `emfos-opde-models`,
+   `emfos-schedules` and `emfos-tasks`. Each matches `<name>*` (EMF writes monthly `<name>-YYYYMM` indices) and
+   sets 1 shard, 0 replicas and `@timestamp` as a date. There is no ILM, so indices are kept until deleted.
+
+Also:
 - no custom roles or users - everything runs as the `elastic` superuser. EMF tools authenticate with API keys
   only, so an unrestricted API key of the `elastic` user is written to `docker/.secrets/elasticsearch_api_key`;
   the key is reused while it stays valid and recreated if the data volume was removed
