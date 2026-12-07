@@ -156,6 +156,13 @@ def test_cgm_common_metadata_uses_merge_area_as_merge_type():
                         "minio_bucket": None}
 
 
+@pytest.mark.parametrize("object_type", ["IGM", "CGM"])
+def test_intraday_hour_time_horizon_is_reported_as_id(object_type):
+    metadata = set_common_metadata({**IGM_METADATA, "pmd:Area": "BA", "pmd:timeHorizon": "09"}, object_type)
+
+    assert (metadata["@time_horizon"], metadata["time_horizon_id"]) == ("ID", "09")
+
+
 def test_common_metadata_of_other_object_types_is_empty():
     assert set_common_metadata(IGM_METADATA, "BDS") == {}
 
@@ -219,10 +226,16 @@ def test_cached_tableviews_keep_merge_results_and_missing_types(make_triplets):
 
 # --- HandlerModelQuality
 
+MERGE_IDS = {"@run_id": "run-1", "@task_id": "task-1", "loadflow_settings": "BA_DEFAULT"}
+
+
 @pytest.fixture
 def handler():
     with mock.patch.object(model_quality.minio_api, "ObjectStorage"), mock.patch.object(model_quality.elastic, "Elastic"):
-        yield model_quality.HandlerModelQuality()
+        handler = model_quality.HandlerModelQuality()
+        handler.elastic_service.get_docs_by_query.return_value = pd.DataFrame(
+            [{"content_reference": "EMFOS/RMM/BA/cgm.zip", **MERGE_IDS}])
+        yield handler
 
 
 def sent_reports(handler):
@@ -307,9 +320,23 @@ def test_cgm_is_downloaded_unpacked_and_reported(handler, fake_report_generators
     assert quality_call["rule_sets"] == {"igm_rule_set": ["impedance"], "cgm_rule_set": ["kruonis", "rtec"]}
     assert quality_call["network"].query("KEY == 'Type' and VALUE == 'FullModel'").shape[0] == 4
     reports = sent_reports(handler)
-    assert reports[model_quality.ELK_QUALITY_INDEX] == {"quality": "good", **set_common_metadata(cgm_metadata(), "CGM")}
+    assert reports[model_quality.ELK_QUALITY_INDEX] == {"quality": "good", **set_common_metadata(cgm_metadata(), "CGM"),
+                                                        **MERGE_IDS}
+    handler.elastic_service.get_docs_by_query.assert_called_once_with(
+        index=model_quality.MERGE_REPORT_ELK_INDEX, size=10,
+        query={"match_phrase": {"content_reference": "EMFOS/RMM/BA/cgm.zip"}})
     assert reports[model_quality.ELK_STATISTICS_INDEX]["total_load"] == 100.0
     assert reports[model_quality.ELK_STATISTICS_INDEX]["merge_type"] == "BA"
+
+
+def test_cgm_without_merge_report_is_reported_without_merge_ids(handler, fake_report_generators, microgrid_be_igm):
+    handler.elastic_service.get_docs_by_query.return_value = pd.DataFrame()
+    handler.minio_service.download_object.return_value = cgm_zip(microgrid_be_igm)
+
+    handler.handle(json.dumps(cgm_metadata()).encode(), properties("CGM"))
+
+    quality_report = sent_reports(handler)[model_quality.ELK_QUALITY_INDEX]
+    assert {key: quality_report[key] for key in MERGE_IDS} == dict.fromkeys(MERGE_IDS)
 
 
 def test_cgm_is_downloaded_from_its_bucket(handler, fake_report_generators):
@@ -357,7 +384,7 @@ def test_model_outages_are_sent_one_document_each_with_common_metadata(handler, 
 
     handler.handle(json.dumps(cgm_metadata()).encode(), properties("CGM"))
 
-    common_metadata = set_common_metadata(cgm_metadata(), "CGM")
+    common_metadata = {**set_common_metadata(cgm_metadata(), "CGM"), **MERGE_IDS}
     handler.elastic_service.send_to_elastic_bulk.assert_called_once_with(
         index=model_quality.ELK_OUTAGES_INDEX, json_message_list=[{"grid_id": "L1", "name": "L1 name", **common_metadata},
                                                                  {"grid_id": "G1", "name": "G1 name", **common_metadata}])

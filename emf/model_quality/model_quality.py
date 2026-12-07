@@ -41,6 +41,7 @@ class HandlerModelQuality:
                 logger.error(f"Failed to load CGM data: {error}", exc_info=True)
                 return message, properties
             common_metadata = set_common_metadata(model_metadata, object_type)
+            common_metadata.update(self._merge_report_ids(model_metadata['pmd:content-reference']))
             self._generate_and_send_report(network, object_type, model_metadata, common_metadata, rule_sets)
 
         elif object_type == 'IGM':
@@ -64,6 +65,18 @@ class HandlerModelQuality:
             logger.error("Object type metadata is incorrect")
 
         return message, properties
+
+    def _merge_report_ids(self, content_reference: str) -> dict:
+        """Run, task and load flow settings ids of the merged model from its merge report, for merge report dashboards"""
+        keys = ('@run_id', '@task_id', 'loadflow_settings')
+        try:
+            reports = self.elastic_service.get_docs_by_query(index=MERGE_REPORT_ELK_INDEX, size=10,
+                                                             query={"match_phrase": {"content_reference": content_reference}})
+            report = reports[reports['content_reference'] == content_reference].iloc[-1]
+            return {key: report.get(key) for key in keys}
+        except Exception as error:
+            logger.warning(f"Merge report ids not found for '{content_reference}': {error}")
+            return dict.fromkeys(keys)
 
     def _generate_and_send_report(self, network, object_type, model_metadata, common_metadata, rule_sets):
 
