@@ -585,6 +585,16 @@ def test_line_impedance_error_details(make_triplets):
                                            "r": 1, "x": 60, "x/r_ratio": 60}]
 
 
+@pytest.mark.parametrize("x", [10, -10])
+def test_line_impedance_zero_resistance_is_reported_with_null_ratio(make_triplets, x):
+    network = lines_network(make_triplets, [("L1", 0, x, 330)])
+
+    report = check_line_impedance({}, network)
+
+    assert json.loads(json.dumps(report["impedance_errors"], allow_nan=False)) == [
+        {"grid_id": "L1", "name": "L1 name", "type": "ACLineSegment", "r": 0, "x": x, "x/r_ratio": None}]
+
+
 @pytest.mark.parametrize("voltage, checked", [(110, True), (330, True), (35, False)])
 def test_line_impedance_only_checks_110kv_and_above(make_triplets, voltage, checked):
     network = lines_network(make_triplets, [("L1", 1, 60, voltage), ("L2", 1, 10, 330)])
