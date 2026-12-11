@@ -624,7 +624,8 @@ class RMQConsumer:
         """
         logger.info(
             f"Received message # {basic_deliver.delivery_tag} from {properties.app_id} meta: {properties.headers}")
-        logger.debug(f"Message body: {body}")
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(f"Message body: {body}")
         self._executor.submit(self._process_messages, basic_deliver, properties, body)
 
     def acknowledge_message(self, delivery_tag):

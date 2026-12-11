@@ -133,6 +133,16 @@ def get_xml_from_zip(zip_file_path: str):
     return xml_tree_object
 
 
+def get_xml_header_from_zip(zip_file_path: str | BytesIO) -> etree._ElementTree:
+    """Parse the first XML in a zip only up to the end of its FullModel header, the whole XML if it has no header"""
+    with ZipFile(zip_file_path, 'r') as zipfile_object:
+        with zipfile_object.open(zipfile_object.namelist()[0]) as xml_file:
+            xml_events = etree.iterparse(xml_file, events=("end",), tag="{*}FullModel")
+            for _, header in xml_events:
+                return header.getroottree()
+            return xml_events.root.getroottree()
+
+
 def sanitize_nan(obj):
     """
     Recursively sanitizes NaN values to None (null in JSON) in nested structures.
