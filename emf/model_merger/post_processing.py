@@ -28,19 +28,6 @@ def remove_small_islands(solved_data: pl.DataFrame, island_size_limit: int) -> p
     return solved_data
 
 
-def remove_equivalent_shunt_section(sv_data: pl.DataFrame, models_as_triplets: pl.DataFrame) -> pl.DataFrame:
-    """Remove Shunt Sections for EQV Shunts from SV profile."""
-    equiv_shunt = models_as_triplets.filter((pl.col("KEY") == "Type") & (pl.col("VALUE") == "EquivalentShunt"))
-    if equiv_shunt.height > 0:
-        shunt_sections = sv_data.filter(pl.col("KEY") == "SvShuntCompensatorSections.ShuntCompensator")
-        matched_ids = shunt_sections.join(equiv_shunt.select("ID"), left_on="VALUE", right_on="ID", how="semi")
-        shunts_to_remove = sv_data.join(matched_ids.select("ID"), on="ID", how="semi")
-        if shunts_to_remove.height > 0:
-            logger.info("Removing invalid SvShuntCompensatorSections for EquivalentShunt")
-            sv_data = sv_data.triplets.remove_triplets_from_triplets(shunts_to_remove)
-    return sv_data
-
-
 def open_switches_in_network(network_pre_instance: pypowsybl.network.Network, switches_dataframe: pd.DataFrame):
     """
     Opens switches in loaded network given by dataframe (uses ID for merging).
@@ -819,7 +806,6 @@ def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_ob
     ssh_data = pl.from_pandas(ssh_data)
 
     # --- SV cleanup: remove invalid/redundant entries ---
-    sv_data = remove_equivalent_shunt_section(sv_data, input_models_triplets)
     sv_data = remove_small_islands(sv_data, int(SMALL_ISLAND_SIZE))
     sv_data = remove_duplicate_sv_voltages(cgm_sv_data=sv_data, original_data=input_models_triplets)
 

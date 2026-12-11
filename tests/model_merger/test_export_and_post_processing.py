@@ -265,23 +265,6 @@ def test_remove_small_islands_drops_islands_up_to_the_size_limit(pl_triplets, li
     assert set(result["ID"]) == remaining_islands | {"v1"}
 
 
-def test_remove_equivalent_shunt_section_drops_sections_only_for_equivalent_shunts(pl_triplets):
-    models = pl_triplets([("eqs", "Type", "EquivalentShunt"), ("lsc", "Type", "LinearShuntCompensator")])
-    sv = pl_triplets([
-        ("s1", "Type", "SvShuntCompensatorSections"),
-        ("s1", "SvShuntCompensatorSections.ShuntCompensator", "eqs"),
-        ("s1", "SvShuntCompensatorSections.sections", "1"),
-        ("s2", "Type", "SvShuntCompensatorSections"),
-        ("s2", "SvShuntCompensatorSections.ShuntCompensator", "lsc"),
-        ("s2", "SvShuntCompensatorSections.sections", "2"),
-    ])
-
-    result = post_processing.remove_equivalent_shunt_section(sv, models)
-
-    assert set(result["ID"]) == {"s2"}
-    assert result.height == 3
-
-
 def test_check_and_fix_dependencies_points_sv_to_all_tp_and_new_ssh(pl_triplets):
     original = pl.concat([
         pl_triplets([("tp-be", "Type", "FullModel"), ("tp-be", "Model.profile", TP_PROFILE)], "tp"),
