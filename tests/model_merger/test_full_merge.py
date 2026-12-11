@@ -192,6 +192,14 @@ def test_full_merge_sv_voltage_of_shared_x_node_is_the_solved_boundary_voltage(f
     assert float(sv_voltage.findtext("{*}SvVoltage.angle")) == pytest.approx(solved.boundary_v_angle, abs=0.01)
 
 
+def test_full_merge_sv_topological_islands_carry_convergence_status(full_merge):
+    sv = etree.fromstring(full_merge.xml_files[f"{SV_FILE}.zip"][f"{SV_FILE}.xml"])
+    islands = list(sv.iterfind("{*}TopologicalIsland"))
+
+    assert islands
+    assert {island.findtext("{*}IdentifiedObject.description") for island in islands} == {"converged"}
+
+
 def test_full_merge_opdm_metadata_identifies_the_exported_sv(full_merge):
     sv = _headers(full_merge)[SV_FILE]
 

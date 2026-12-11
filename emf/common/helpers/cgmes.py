@@ -7,6 +7,11 @@ from triplets.export_schema import schemas
 
 logger = logging.getLogger(__name__)
 
+# QoCDC v4.1.4 §5.6 adds IdentifiedObject.description to SV for the TopologicalIsland convergence status
+# (TIConvergenceStatMissing); the CGMES 2.4.15 schema lacks it, so export would drop it
+CGMES_RDF_MAP = json.loads(schemas.ENTSOE_CGMES_2_4_15_552_ED1.read_text())
+CGMES_RDF_MAP["SV"]["IdentifiedObject.description"] = CGMES_RDF_MAP["EQ"]["IdentifiedObject.description"]
+
 
 def export_to_cgmes_zip(triplets: list):
     namespace_map = {
@@ -18,7 +23,7 @@ def export_to_cgmes_zip(triplets: list):
 
     merged = pd.concat(triplets, ignore_index=True)
 
-    return merged.export_to_cimxml(rdf_map=schemas.ENTSOE_CGMES_2_4_15_552_ED1,
+    return merged.export_to_cimxml(rdf_map=CGMES_RDF_MAP,
                                    namespace_map=namespace_map,
                                    export_undefined=False,
                                    export_type="xml_per_instance_zip_per_xml",
