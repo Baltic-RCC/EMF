@@ -192,8 +192,6 @@ def test_full_merge_sv_voltage_of_shared_x_node_is_the_solved_boundary_voltage(f
     assert float(sv_voltage.findtext("{*}SvVoltage.angle")) == pytest.approx(solved.boundary_v_angle, abs=0.01)
 
 
-@pytest.mark.xfail(strict=True, reason="pmd:fullModel_ID of the merged model comes from the network id (an IGM EQ mRID) "
-                                       "and is never updated to the mRID of the exported SV")
 def test_full_merge_opdm_metadata_identifies_the_exported_sv(full_merge):
     sv = _headers(full_merge)[SV_FILE]
 
