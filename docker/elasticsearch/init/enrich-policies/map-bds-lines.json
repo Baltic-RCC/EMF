@@ -1,0 +1,7 @@
+{
+  "match": {
+    "indices": "config-bds-lines",
+    "match_field": "IdentifiedObject.energyIdentCodeEic",
+    "enrich_fields": ["IdentifiedObject.shortName", "IdentifiedObject.description"]
+  }
+}

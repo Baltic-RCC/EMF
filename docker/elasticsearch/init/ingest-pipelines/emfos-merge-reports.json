@@ -1,0 +1,13 @@
+{
+  "description": "Combine TSO and exclusion reason of excluded models into a single list",
+  "processors": [
+    {
+      "script": {
+        "ignore_failure": true,
+        "if": "ctx.excluded instanceof List",
+        "lang": "painless",
+        "source": "def result = []; for (def excluded : ctx.excluded) { result.add(excluded.tso + ' - ' + excluded.reason); } ctx.exluded_tso_reason = result;"
+      }
+    }
+  ]
+}

@@ -129,13 +129,21 @@ request body and its name is the object name. To add something, add a file or li
 3. `ingest-pipelines/<pipeline>.json` - body of `PUT /_ingest/pipeline/<pipeline>`, overwritten on every run.
    A pipeline with an `enrich` processor can only be created once its policies have been executed; otherwise the
    init logs a warning and goes on. `emfos-schedules-eic-mapping` adds area, party and line names to schedules,
-   and needs both policies above. To use a pipeline from an index
-   template, set `"index.default_pipeline": "<pipeline>"` in it. Elasticsearch 8.19 rejects
-   `field_access_pattern` (9.x only), so leave it out of exported pipelines.
+   and needs both policies above. `emfos-logs` renames the common log keys (`process_id`, `run_id`, `job_id`,
+   `scenario_timestamp`, `task_id`) to `@`-prefixed ones and sets `@version` to 0 when it is missing.
+   `emfos-merge-reports` combines `excluded[].tso` and `excluded[].reason` into the `exluded_tso_reason` list.
+   `cgm-data-pipeline` sets `@time_horizon` (intraday business types become `ID`, schedule
+   `process.energyMarket.timeframe` codes become `ID`/`1D`/`2D`/`WK`), and on `emfos-schedules*` indices also
+   runs `emfos-schedules-eic-mapping`. If that pipeline is missing, the step is skipped.
+   To use a pipeline from an index template, set `"index.default_pipeline": "<pipeline>"` in it.
+   Files must be plain JSON: Elasticsearch 8.19 rejects `field_access_pattern` (9.x only), and Kibana Dev Tools
+   `"""` multi-line strings are not JSON, so put scripts on one line. Leave both out of exported pipelines.
 4. `index-templates/<template>.json` - body of `PUT /_index_template/<template>`, overwritten on every run.
    The templates are `emfos-igm-validation`, `emfos-logs`, `emfos-merge-reports`, `emfos-opde-models`,
    `emfos-schedules` and `emfos-tasks`. Each matches `<name>*` (EMF writes monthly `<name>-YYYYMM` indices) and
-   sets 1 shard, 0 replicas and `@timestamp` as a date. There is no ILM, so indices are kept until deleted.
+   sets 1 shard, 0 replicas and `@timestamp` as a date. `emfos-schedules`, `emfos-opde-models` and
+   `emfos-igm-validation` also set `cgm-data-pipeline` as `index.default_pipeline`. There is no ILM, so indices
+   are kept until deleted.
 
 Also:
 - no custom roles or users - everything runs as the `elastic` superuser. EMF tools authenticate with API keys
@@ -180,6 +188,10 @@ podman compose -f compose.services.yaml down              # dependencies keep ru
   disables publishing the handled message to a next-stage exchange (supported by both RabbitMQ consumers).
 - **Consumer type**: validator and merger run as `LONG_LIVING` consumers; the default `SINGLE_MESSAGE` handles one
   message and exits (meant for KEDA jobs), which would make the container restart continuously.
+- **Replicas**: `model-validator` runs 2 containers and `model-merger` 1, each consuming its own queue. Change it with
+  `MODEL_VALIDATOR_REPLICAS` / `MODEL_MERGER_REPLICAS` in `.env` and run `up -d` again, or override it once with
+  `podman compose -f compose.services.yaml up -d --scale model-merger=3`. Prefetch is 1, so each container
+  takes the next message when it is free.
 - **Start a subset** to save memory, e.g. `podman compose -f compose.services.yaml up -d model-validator`.
 - **Podman Desktop** shows the workers as a separate `emf-services` group.
 

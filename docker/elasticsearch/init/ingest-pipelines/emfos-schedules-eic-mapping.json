@@ -1,0 +1,90 @@
+{
+  "processors": [
+    {
+      "dot_expander": {
+        "field": "*"
+      }
+    },
+    {
+      "enrich": {
+        "ignore_failure": true,
+        "field": "TimeSeries.in_Domain.mRID",
+        "target_field": "TimeSeries.in_Domain.enrich",
+        "policy_name": "map-area-and-party-names",
+        "ignore_missing": true,
+        "override": false
+      }
+    },
+    {
+      "enrich": {
+        "ignore_failure": true,
+        "field": "TimeSeries.out_Domain.mRID",
+        "target_field": "TimeSeries.out_Domain.enrich",
+        "policy_name": "map-area-and-party-names",
+        "ignore_missing": true,
+        "override": false
+      }
+    },
+    {
+      "enrich": {
+        "ignore_failure": true,
+        "field": "TimeSeries.connectingLine_RegisteredResource.mRID",
+        "target_field": "TimeSeries.connectingLine_RegisteredResource.enrich",
+        "policy_name": "map-bds-lines",
+        "ignore_missing": true,
+        "override": false
+      }
+    },
+    {
+      "set": {
+        "ignore_failure": true,
+        "ignore_empty_value": true,
+        "field": "TimeSeries.in_Domain.name",
+        "copy_from": "TimeSeries.in_Domain.enrich.area.name"
+      }
+    },
+    {
+      "set": {
+        "ignore_failure": true,
+        "ignore_empty_value": true,
+        "field": "TimeSeries.in_Domain.party",
+        "copy_from": "TimeSeries.in_Domain.enrich.party.name"
+      }
+    },
+    {
+      "set": {
+        "ignore_failure": true,
+        "ignore_empty_value": true,
+        "field": "TimeSeries.out_Domain.name",
+        "copy_from": "TimeSeries.out_Domain.enrich.area.name"
+      }
+    },
+    {
+      "set": {
+        "ignore_failure": true,
+        "ignore_empty_value": true,
+        "field": "TimeSeries.out_Domain.party",
+        "copy_from": "TimeSeries.out_Domain.enrich.party.name"
+      }
+    },
+    {
+      "set": {
+        "ignore_failure": true,
+        "ignore_empty_value": true,
+        "field": "TimeSeries.connectingLine_RegisteredResource.name",
+        "copy_from": "TimeSeries.connectingLine_RegisteredResource.enrich.IdentifiedObject.shortName"
+      }
+    },
+    {
+      "remove": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": [
+          "TimeSeries.in_Domain.enrich",
+          "TimeSeries.out_Domain.enrich",
+          "TimeSeries.connectingLine_RegisteredResource.enrich"
+        ]
+      }
+    }
+  ]
+}

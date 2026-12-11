@@ -1,0 +1,37 @@
+{
+  "description": "Set @time_horizon on CGM data (OPDM model metadata, validation results, schedules); adds EIC names to schedules",
+  "processors": [
+    {
+      "script": {
+        "ignore_failure": true,
+        "description": "Set @time_horizon field mapping intraday business types to 'ID' for OPDM metadata objects",
+        "lang": "painless",
+        "source": "if (ctx.containsKey('pmd:timeHorizon')) { String value = ctx['pmd:timeHorizon'].toString(); boolean hasLetters = /[a-zA-Z]/.matcher(value).find(); ctx['@time_horizon'] = hasLetters ? value : 'ID'; }"
+      }
+    },
+    {
+      "script": {
+        "ignore_failure": true,
+        "description": "Set @time_horizon field mapping intraday business types to 'ID' for data which already has @time_horizon field",
+        "lang": "painless",
+        "source": "if (ctx.containsKey('@time_horizon')) { String value = ctx['@time_horizon'].toString(); boolean hasLetters = /[a-zA-Z]/.matcher(value).find(); if (!hasLetters) { ctx['@time_horizon'] = 'ID'; } }"
+      }
+    },
+    {
+      "script": {
+        "ignore_failure": true,
+        "description": "Set @time_horizon field mapping processType for PEVF/CGMA schedules",
+        "lang": "painless",
+        "source": "if (ctx.containsKey('process.energyMarket.timeframe')) { String tf = ctx['process.energyMarket.timeframe']; if (tf == 'A02') { ctx['@time_horizon'] = 'ID'; } else if (tf == 'A34') { ctx['@time_horizon'] = '1D'; } else if (tf == 'A35') { ctx['@time_horizon'] = '2D'; } else if (tf == 'A41') { ctx['@time_horizon'] = 'WK'; } else { ctx['@time_horizon'] = tf; } }"
+      }
+    },
+    {
+      "pipeline": {
+        "name": "emfos-schedules-eic-mapping",
+        "ignore_missing_pipeline": true,
+        "ignore_failure": true,
+        "if": "ctx['_index'].startsWith('emfos-schedules')"
+      }
+    }
+  ]
+}

@@ -65,6 +65,9 @@ services:
     <<: *emf-worker
     image: ${MODEL_VALIDATOR_IMAGE:-docker.io/balticrcc/emfos-model-validator:latest}
     command: ["python", "emf/model_validator/worker.py"]
+    # Parallel containers consuming the same queue (prefetch 1 - each takes the next message when free)
+    deploy:
+      replicas: ${MODEL_VALIDATOR_REPLICAS:-2}
     environment:
       <<: *emf-environment
       # Long-living consumer instead of SINGLE_MESSAGE (one message per run, meant for KEDA jobs)
@@ -77,6 +80,9 @@ services:
     <<: *emf-worker
     image: ${MODEL_MERGER_IMAGE:-docker.io/balticrcc/emfos-model-merger:latest}
     command: ["python", "emf/model_merger/worker.py"]
+    # Parallel containers consuming the same queue (prefetch 1 - each takes the next message when free)
+    deploy:
+      replicas: ${MODEL_MERGER_REPLICAS:-1}
     environment:
       <<: *emf-environment
       CONSUMER_TYPE: LONG_LIVING

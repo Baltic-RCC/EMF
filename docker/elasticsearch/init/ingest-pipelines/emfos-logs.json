@@ -1,0 +1,52 @@
+{
+  "description": "Rename common keys of EMF logs to start with @",
+  "processors": [
+    {
+      "rename": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": "process_id",
+        "target_field": "@process_id"
+      }
+    },
+    {
+      "rename": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": "run_id",
+        "target_field": "@run_id"
+      }
+    },
+    {
+      "rename": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": "job_id",
+        "target_field": "@job_id"
+      }
+    },
+    {
+      "rename": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": "scenario_timestamp",
+        "target_field": "@scenario_timestamp"
+      }
+    },
+    {
+      "rename": {
+        "ignore_failure": true,
+        "ignore_missing": true,
+        "field": "task_id",
+        "target_field": "@task_id"
+      }
+    },
+    {
+      "set": {
+        "field": "@version",
+        "value": 0,
+        "if": "ctx['@version'] == null"
+      }
+    }
+  ]
+}

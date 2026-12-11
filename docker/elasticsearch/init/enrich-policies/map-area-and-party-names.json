@@ -1,0 +1,7 @@
+{
+  "match": {
+    "indices": "config-areas",
+    "match_field": "area.eic",
+    "enrich_fields": ["area.name", "party.name"]
+  }
+}
