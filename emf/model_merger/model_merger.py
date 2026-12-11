@@ -16,7 +16,8 @@ from emf.common.integrations.object_storage.schedules import query_acnp_schedule
 from emf.common.loadflow_tool import settings_manager
 from emf.common.helpers.utils import attr_to_dict, convert_dict_str_to_bool
 from emf.common.helpers.cgmes import export_to_cgmes_zip
-from emf.common.helpers.opdm_objects import clean_profile_data_from_opdm_objects, DataSource
+from emf.common.helpers.opdm_objects import clean_profile_data_from_opdm_objects, DataSource, \
+    load_opdm_objects_to_triplets
 from emf.common.helpers.loadflow import load_network_model, get_network_elements
 from emf.common.helpers.tasks import update_task_status, get_task_debug_flag
 from emf.model_merger import merge_functions
@@ -350,6 +351,11 @@ class HandlerMergeModels:
         # Apply network-level corrections before solving loadflow
         merged_model = self.apply_pre_loadflow_corrections(merged_model=merged_model)
 
+        # Parsed once here, also used by post-processing
+        input_models_triplets = load_opdm_objects_to_triplets(opdm_objects=input_models)
+        merge_functions.disable_ineligible_tap_changer_regulation(network=merged_model.network,
+                                                                  models_as_triplets=input_models_triplets)
+
         # Run loadflow on merged model
         merged_model, pp_loadflow_parameters = self.run_loadflow(merged_model=merged_model)
         logger.info(
@@ -416,13 +422,14 @@ class HandlerMergeModels:
         logger.info(f"Starting merged model post-processing")
         # TODO here should be one existing network structure. IIDM model can be exported and removed to release memory
         sv_data, ssh_data, opdm_object_meta = post_processing.run_post_merge_processing(input_models=input_models,
+                                                                                        input_models_triplets=input_models_triplets,
                                                                                         exported_model=exported_model,
                                                                                         opdm_object_meta=opdm_object_meta,
                                                                                         additional_processing=additional_processing,
                                                                                         )
         # Release SSH/SV bytes of the original input IGMs that aren't needed again afterwar
         clean_profile_data_from_opdm_objects(input_models, profiles={'SSH', 'SV'})
-        del exported_model  # only needed once, inside run_post_merge_processing
+        del exported_model, input_models_triplets  # only needed once, inside run_post_merge_processing
 
         # for merge report need to get the final uuid.
         merged_model.network_meta['fullModel_ID'] = opdm_object_meta['pmd:fullModel_ID']

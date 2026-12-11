@@ -627,7 +627,9 @@ def _run_post_processing(solved, additional_processing: bool = True):
     with mock.patch.object(post_processing, "check_net_interchanges",
                            side_effect=lambda cgm_sv_data, cgm_ssh_data, original_models: cgm_ssh_data):
         return post_processing.run_post_merge_processing(
-            input_models=solved.input_models, exported_model=_exported_model(solved),
+            input_models=solved.input_models,
+            input_models_triplets=load_opdm_objects_to_triplets(opdm_objects=solved.input_models),
+            exported_model=_exported_model(solved),
             opdm_object_meta=copy.deepcopy(solved.meta), additional_processing=additional_processing)
 
 
@@ -766,7 +768,9 @@ def test_post_processing_steps_follow_configuration(solved_microgrid, additional
 @pytest.mark.pypowsybl
 def test_post_processing_skips_net_interchange_check_for_models_without_control_area(solved_microgrid):
     sv_data, ssh_data, _ = post_processing.run_post_merge_processing(
-        input_models=solved_microgrid.input_models, exported_model=_exported_model(solved_microgrid),
+        input_models=solved_microgrid.input_models,
+        input_models_triplets=load_opdm_objects_to_triplets(opdm_objects=solved_microgrid.input_models),
+        exported_model=_exported_model(solved_microgrid),
         opdm_object_meta=copy.deepcopy(solved_microgrid.meta), additional_processing=True)
 
     assert not sv_data.empty and not ssh_data.empty

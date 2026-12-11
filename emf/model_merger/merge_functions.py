@@ -1,5 +1,6 @@
 import math
 import pandas as pd
+import polars as pl
 import pypowsybl
 import logging
 import sys
@@ -564,6 +565,58 @@ def handle_igm_ssh_vs_cgm_ssh_error(network_pre_instance: pypowsybl.network.Netw
         logger.error(f"Unable to pre-process for igm-cgm-ssh error: {ex}")
 
     return network_pre_instance
+
+
+_TAP_CHANGER_SIDE = {"1": "ONE", "2": "TWO", "3": "THREE"}
+_TAP_CHANGER_ELIGIBILITY_KEYS = ["TapChanger.step", "TapChanger.TapChangerControl", "TapChanger.ltcFlag",
+                                 "TapChanger.controlEnabled", "RegulatingControl.enabled"]
+
+
+def ineligible_tap_changer_ids(models_as_triplets: pl.DataFrame) -> set:
+    """IDs of tap changers QoCDC 5.10 Table 5 doesn't allow to move: not an LTC with
+    TapChanger.controlEnabled and an enabled RegulatingControl"""
+    t = models_as_triplets
+    tcs = t.filter(pl.col("KEY") == "TapChanger.step").select("ID")
+    enabled_rc = t.filter((pl.col("KEY") == "RegulatingControl.enabled") & (pl.col("VALUE") == "true")).select("ID")
+    ltc = t.filter((pl.col("KEY") == "TapChanger.ltcFlag") & (pl.col("VALUE") == "true")).select("ID")
+    ce = t.filter((pl.col("KEY") == "TapChanger.controlEnabled") & (pl.col("VALUE") == "true")).select("ID")
+    eligible = (t.filter(pl.col("KEY") == "TapChanger.TapChangerControl").select(["ID", "VALUE"])
+                .join(ltc, on="ID", how="semi").join(ce, on="ID", how="semi")
+                .join(enabled_rc.rename({"ID": "VALUE"}), on="VALUE", how="semi"))
+    return set(tcs.join(eligible.select("ID"), on="ID", how="anti")["ID"].to_list())
+
+
+def disable_ineligible_tap_changer_regulation(network: pypowsybl.network.Network,
+                                              models_as_triplets: pd.DataFrame) -> dict:
+    """Switches regulation off for tap changers that must keep their IGM step (QoCDC 5.10 Table 5),
+    because the CGMES import ignores ltcFlag and TapChanger.controlEnabled"""
+    triplets = pl.from_pandas(models_as_triplets.loc[models_as_triplets["KEY"].isin(_TAP_CHANGER_ELIGIBILITY_KEYS),
+                                                     ["ID", "KEY", "VALUE"]])
+    ineligible = ineligible_tap_changer_ids(triplets)
+    if not ineligible:
+        return {"ratio_2w": 0, "ratio_3w": 0, "phase_2w": 0, "phase_3w": 0}
+    aliases = network.get_aliases().reset_index()
+    # 3-winding legs are matched by the winding number at the end of the alias type
+    aliases = aliases[aliases["alias"].isin(ineligible)
+                      & aliases["alias_type"].str.match(r"^CGMES\.(Ratio|Phase)TapChanger\d$")]
+    counts = {}
+    for kind, getter, updater in [("Ratio", network.get_ratio_tap_changers, network.update_ratio_tap_changers),
+                                  ("Phase", network.get_phase_tap_changers, network.update_phase_tap_changers)]:
+        a = aliases[aliases["alias_type"].str.startswith(f"CGMES.{kind}TapChanger")].copy()
+        a["end"] = a["alias_type"].str[-1]
+        current = getter(attributes=["side", "regulating"]).reset_index()
+        current = current[current["regulating"]]
+        two = current[current["side"] == ""].merge(a[["id"]], on="id")
+        three = current[current["side"] != ""].merge(
+            a.assign(side=a["end"].map(_TAP_CHANGER_SIDE))[["id", "side"]], on=["id", "side"])
+        if not two.empty:
+            updater(pd.DataFrame({"regulating": False}, index=pd.Index(two["id"], name="id")))
+        if not three.empty:
+            updater(pd.DataFrame({"regulating": False}, index=pd.MultiIndex.from_frame(three[["id", "side"]])))
+        counts[f"{kind.lower()}_2w"] = len(two)
+        counts[f"{kind.lower()}_3w"] = len(three)
+    logger.info(f"Regulation switched off for ineligible tap changers (QoCDC 5.10 Table 5): {counts}")
+    return counts
 
 
 def generate_merge_report(merged_model: object, task: dict):

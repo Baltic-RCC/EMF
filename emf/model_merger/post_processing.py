@@ -6,7 +6,7 @@ import polars as pl
 import pypowsybl
 import triplets
 from emf.common.config_parser import parse_app_properties
-from emf.common.helpers.opdm_objects import load_opdm_objects_to_triplets, get_opdm_data_from_models
+from emf.common.helpers.opdm_objects import get_opdm_data_from_models
 from emf.model_merger import merge_functions
 
 logger = logging.getLogger(__name__)
@@ -797,11 +797,8 @@ def check_all_kind_of_injections(cgm_sv_data: pl.DataFrame,
     return cgm_ssh_data
 
 
-def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_object_meta: dict,
-                               additional_processing: bool):
-    # Load original input models to triplets
-    input_models_triplets = load_opdm_objects_to_triplets(opdm_objects=input_models)
-
+def run_post_merge_processing(input_models: list, input_models_triplets: pd.DataFrame, exported_model: bytes,
+                               opdm_object_meta: dict, additional_processing: bool):
     # Apply corrections to SV profile
     sv_data = merge_functions.update_merged_model_sv(sv_data=exported_model, opdm_object_meta=opdm_object_meta)
     sv_data = fix_dangling_sv_references(cgm_sv_data=sv_data, original_data=input_models_triplets)

@@ -80,8 +80,11 @@ def merge_steps(services):
         patch(HandlerMergeModels, "run_loadflow", side_effect=run_loadflow)
         patch(model_merger.scaler, "scale_balance", side_effect=scale_balance)
         patch(model_merger.merge_functions, "export_merged_model", return_value=io.BytesIO(b"exported SV"))
+        patch(model_merger, "load_opdm_objects_to_triplets", return_value=pd.DataFrame())
+        patch(model_merger.merge_functions, "disable_ineligible_tap_changer_regulation")
         patch(model_merger.post_processing, "run_post_merge_processing",
-              side_effect=lambda input_models, exported_model, opdm_object_meta, additional_processing: (None, None, opdm_object_meta))
+              side_effect=lambda input_models, input_models_triplets, exported_model, opdm_object_meta,
+                                 additional_processing: (None, None, opdm_object_meta))
         patch(model_merger, "attr_to_dict", return_value={"id": "urn:uuid:5a1b1f1c-0000-4000-8000-000000000001"})
         patch(model_merger, "get_network_elements", return_value=pd.DataFrame({"connected_component": [0, 0]}))
         patch(model_merger, "export_to_cgmes_zip", side_effect=exported_files)

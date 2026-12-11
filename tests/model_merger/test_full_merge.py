@@ -11,6 +11,7 @@ from lxml import etree
 
 from emf.common.helpers.cgmes import export_to_cgmes_zip, get_metadata_from_rdfxml
 from emf.common.helpers.loadflow import load_network_model
+from emf.common.helpers.opdm_objects import load_opdm_objects_to_triplets
 from emf.common.helpers.time import parse_datetime
 from emf.common.helpers.utils import attr_to_dict
 from emf.common.loadflow_tool import settings_manager
@@ -46,6 +47,9 @@ def _run_full_merge(input_models: list) -> SimpleNamespace:
         merged_model.network = load_network_model(opdm_objects=input_models)
         merged_model.network_meta = attr_to_dict(instance=merged_model.network, sanitize_to_strings=True)
         merged_model = HandlerMergeModels.apply_pre_loadflow_corrections(merged_model=merged_model)
+        input_models_triplets = load_opdm_objects_to_triplets(opdm_objects=input_models)
+        merge_functions.disable_ineligible_tap_changer_regulation(network=merged_model.network,
+                                                                  models_as_triplets=input_models_triplets)
         merged_model, loadflow_parameters = HandlerMergeModels.run_loadflow(merged_model=merged_model)
 
         opdm_object_meta = merge_functions.create_merged_model_opdm_object(
@@ -55,8 +59,8 @@ def _run_full_merge(input_models: list) -> SimpleNamespace:
                                                              opdm_object_meta=opdm_object_meta,
                                                              profiles=["SV"], cgm_convention=False)
         sv_data, ssh_data, opdm_object_meta = post_processing.run_post_merge_processing(
-            input_models=input_models, exported_model=exported_model, opdm_object_meta=opdm_object_meta,
-            additional_processing=True)
+            input_models=input_models, input_models_triplets=input_models_triplets, exported_model=exported_model,
+            opdm_object_meta=opdm_object_meta, additional_processing=True)
         serialized = export_to_cgmes_zip([ssh_data, sv_data])
 
     zips = {item.name: item.getvalue() for item in serialized}
