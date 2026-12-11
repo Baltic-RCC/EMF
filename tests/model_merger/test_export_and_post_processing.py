@@ -331,7 +331,7 @@ def test_remove_duplicate_sv_voltages_prefers_valid_voltage_over_unparsable_one(
 
 # ---------------------------------------------------------------- SSH consistency and injection fixes
 
-def test_set_paired_boundary_injections_to_zero_only_touches_paired_injections(pl_triplets):
+def _paired_injection_case(pl_triplets):
     original = pl_triplets([
         ("tn-p", "TopologicalNode.boundaryPoint", "true"),
         ("tn-u", "TopologicalNode.boundaryPoint", "true"),
@@ -344,18 +344,44 @@ def test_set_paired_boundary_injections_to_zero_only_touches_paired_injections(p
     for ei, p in (("ei1", "10"), ("ei2", "-10"), ("ei3", "5")):
         ssh_rows += [(ei, "Type", "EquivalentInjection"), (ei, "EquivalentInjection.p", p),
                      (ei, "EquivalentInjection.q", p), (ei, "EquivalentInjection.regulationStatus", "true")]
-    ssh = pl_triplets(ssh_rows)
+    return original, pl_triplets(ssh_rows)
 
-    result = post_processing.set_paired_boundary_injections_to_zero(original_models=original, cgm_ssh_data=ssh)
 
-    for ei, terminal in (("ei1", "t1"), ("ei2", "t2")):
-        assert float(_values(result, "EquivalentInjection.p", ei)[0]) == 0
-        assert float(_values(result, "EquivalentInjection.q", ei)[0]) == 0
+def _sv_power_flows(pl_triplets, terminals):
+    return pl_triplets([row for terminal in terminals for row in (
+        (f"f-{terminal}", "Type", "SvPowerFlow"), (f"f-{terminal}", "SvPowerFlow.Terminal", terminal))])
+
+
+def test_set_paired_boundary_injections_to_zero_keeps_computed_flows_of_paired_injections(pl_triplets):
+    original, ssh = _paired_injection_case(pl_triplets)
+    sv = _sv_power_flows(pl_triplets, ["t1", "t2", "t3"])
+
+    result = post_processing.set_paired_boundary_injections_to_zero(original_models=original, cgm_ssh_data=ssh,
+                                                                    cgm_sv_data=sv)
+
+    for ei, terminal, p in (("ei1", "t1", "10"), ("ei2", "t2", "-10")):
+        assert _values(result, "EquivalentInjection.p", ei) == [p]
+        assert _values(result, "EquivalentInjection.q", ei) == [p]
         assert _values(result, "EquivalentInjection.regulationStatus", ei) == ["false"]
         assert _values(result, "ACDCTerminal.connected", terminal) == ["true"]
     assert _values(result, "EquivalentInjection.p", "ei3") == ["5"]
     assert _values(result, "EquivalentInjection.regulationStatus", "ei3") == ["true"]
     assert _values(result, "ACDCTerminal.connected", "t3") == ["false"]
+    assert result.height == ssh.height
+
+
+def test_set_paired_boundary_injections_to_zero_zeroes_both_injections_when_one_has_no_sv_flow(pl_triplets):
+    original, ssh = _paired_injection_case(pl_triplets)
+    sv = _sv_power_flows(pl_triplets, ["t1", "t3"])
+
+    result = post_processing.set_paired_boundary_injections_to_zero(original_models=original, cgm_ssh_data=ssh,
+                                                                    cgm_sv_data=sv)
+
+    for ei in ("ei1", "ei2"):
+        assert float(_values(result, "EquivalentInjection.p", ei)[0]) == 0
+        assert float(_values(result, "EquivalentInjection.q", ei)[0]) == 0
+        assert _values(result, "EquivalentInjection.regulationStatus", ei) == ["false"]
+    assert _values(result, "EquivalentInjection.p", "ei3") == ["5"]
     assert result.height == ssh.height
 
 
@@ -683,12 +709,20 @@ def test_post_processing_updated_ssh_holds_solved_consumption(post_processed_mic
 
 
 @pytest.mark.pypowsybl
-def test_post_processing_zeroes_paired_boundary_injections(post_processed_microgrid):
+def test_post_processing_keeps_solved_tie_line_flows_on_paired_boundary_injections(post_processed_microgrid):
     injections = post_processed_microgrid.ssh.type_tableview("EquivalentInjection")
+    terminals = post_processed_microgrid.originals.type_tableview("Terminal")
+    flows = (post_processed_microgrid.sv.type_tableview("SvPowerFlow")
+             .merge(terminals, left_on="SvPowerFlow.Terminal", right_index=True)
+             .set_index("Terminal.ConductingEquipment").loc[injections.index])
 
     # all 10 MicroGrid boundary injections are paired BE-NL
     assert len(injections) == 10
-    assert (injections[["EquivalentInjection.p", "EquivalentInjection.q"]] == 0).all().all()
+    for key in ("p", "q"):
+        solved = flows[f"SvPowerFlow.{key}"].astype(float)
+        assert injections[f"EquivalentInjection.{key}"].astype(float).tolist() == pytest.approx(solved.tolist())
+        # PairedEICompatibility: both injections of a boundary point sum to within SV_INJECTION_LIMIT (0.1)
+        assert solved.groupby(flows["Terminal.TopologicalNode"]).sum().abs().max() <= 0.1
     assert set(injections["EquivalentInjection.regulationStatus"]) == {"false"}
 
 

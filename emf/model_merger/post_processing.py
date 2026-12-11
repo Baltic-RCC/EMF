@@ -183,9 +183,11 @@ def remove_duplicate_sv_voltages(cgm_sv_data: pl.DataFrame, original_data: pl.Da
     return cgm_sv_data
 
 
-def set_paired_boundary_injections_to_zero(original_models: pl.DataFrame, cgm_ssh_data: pl.DataFrame) -> pl.DataFrame:
+def set_paired_boundary_injections_to_zero(original_models: pl.DataFrame, cgm_ssh_data: pl.DataFrame,
+                                           cgm_sv_data: pl.DataFrame) -> pl.DataFrame:
     """Where there are paired boundary points, equivalent injections need to be modified
-    Set P and Q to 0 - so that no additional consumption or production is on tie line
+    Keep P and Q from the computed tie line flow (create_updated_ssh copies SvPowerFlow), both injections cancel out
+    at the boundary point; set P and Q of both to 0 where either terminal has no SvPowerFlow
     Set voltage control off - so that no additional consumption or production is on tie line
     Set terminal to connected - to be sure we have paired connected injections at boundary point
     In some models terminals are missing references to ConnectivityNodes
@@ -209,13 +211,22 @@ def set_paired_boundary_injections_to_zero(original_models: pl.DataFrame, cgm_ss
 
     paired_injections = topological_injections.filter(pl.len().over("Terminal.TopologicalNode") == 2)
 
+    sv_flow_terminals = cgm_sv_data.filter(pl.col("KEY") == "SvPowerFlow.Terminal").select(
+        pl.col("VALUE").alias("ID_Terminal"))
+    nodes_without_flow = paired_injections.join(sv_flow_terminals, on="ID_Terminal", how="anti").select(
+        "Terminal.TopologicalNode")
+    zeroed_injections = paired_injections.join(nodes_without_flow, on="Terminal.TopologicalNode", how="semi")
+    if zeroed_injections.height > 0:
+        logger.warning(f"Paired boundary injections without SvPowerFlow set to 0 at "
+                       f"{nodes_without_flow.n_unique()} boundary point(s)")
+
     updated_terminal_status = paired_injections.select(pl.col("ID_Terminal").alias("ID")).with_columns(
         pl.lit("ACDCTerminal.connected").alias("KEY"), pl.lit("true").alias("VALUE"))
     updated_regulation_status = paired_injections.select("ID").with_columns(
         pl.lit("EquivalentInjection.regulationStatus").alias("KEY"), pl.lit("false").alias("VALUE"))
-    updated_p_value = paired_injections.select("ID").with_columns(
+    updated_p_value = zeroed_injections.select("ID").with_columns(
         pl.lit("EquivalentInjection.p").alias("KEY"), pl.lit(0).alias("VALUE"))
-    updated_q_value = paired_injections.select("ID").with_columns(
+    updated_q_value = zeroed_injections.select("ID").with_columns(
         pl.lit("EquivalentInjection.q").alias("KEY"), pl.lit(0).alias("VALUE"))
 
     updates = pl.concat(
@@ -815,7 +826,8 @@ def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_ob
 
     # --- SSH consistency fix ---
     # TODO following SSH profile fix should be removed once pypowsybl SSH export will be used
-    ssh_data = set_paired_boundary_injections_to_zero(original_models=input_models_triplets, cgm_ssh_data=ssh_data)
+    ssh_data = set_paired_boundary_injections_to_zero(original_models=input_models_triplets, cgm_ssh_data=ssh_data,
+                                                      cgm_sv_data=sv_data)
 
     if additional_processing:
         sv_data, ssh_data = check_for_disconnected_terminals(cgm_sv_data=sv_data, cgm_ssh_data=ssh_data,
