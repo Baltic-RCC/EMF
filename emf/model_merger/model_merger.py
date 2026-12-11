@@ -103,8 +103,8 @@ class HandlerMergeModels:
             # Extract only first slack bus from internal pypowsybl object
             slack_bus_results = island.pop('slack_bus_results')
             if slack_bus_results:
-                island['slack_bus_id'] = getattr(slack_bus_results[0], 'id', 'undefined')
-                island['active_power_mismatch'] = getattr(slack_bus_results[0], 'active_power_mismatch', float())
+                island['slack_bus_id'] = slack_bus_results[0].get('id', 'undefined')
+                island['active_power_mismatch'] = slack_bus_results[0].get('active_power_mismatch', float())
             else:
                 island['slack_bus_id'] = 'undefined'
                 island['active_power_mismatch'] = float()
