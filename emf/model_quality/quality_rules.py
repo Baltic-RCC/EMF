@@ -320,8 +320,9 @@ def check_line_impedance(report, network):
         impedance_warnings = pd.concat([impedance_errors, impedance_warnings]).drop_duplicates(keep=False)
         if not impedance_errors.empty:
             impedance_bool = False
-            impedance_error_dict = impedance_errors[['grid_id', 'name', 'type', 'r', 'x', 'x/r_ratio']].to_dict(
-                orient='records')
+            # Elasticsearch rejects Infinity: lines with r = 0 get a null ratio
+            impedance_error_dict = impedance_errors[['grid_id', 'name', 'type', 'r', 'x', 'x/r_ratio']].replace(
+                [np.inf, -np.inf], None).to_dict(orient='records')
         else:
             impedance_bool = True
             impedance_error_dict = []
