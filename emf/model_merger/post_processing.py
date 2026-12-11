@@ -804,6 +804,8 @@ def run_post_merge_processing(input_models: list, exported_model: bytes, opdm_ob
 
     # Apply corrections to SV profile
     sv_data = merge_functions.update_merged_model_sv(sv_data=exported_model, opdm_object_meta=opdm_object_meta)
+    opdm_object_meta['pmd:fullModel_ID'] = opdm_object_meta['pmd:modelid'] = \
+        sv_data.query("KEY == 'Type' and VALUE == 'FullModel'").ID.iloc[0]
     sv_data = fix_dangling_sv_references(cgm_sv_data=sv_data, original_data=input_models_triplets)
 
     # Create update SSH
