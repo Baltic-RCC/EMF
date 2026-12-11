@@ -1,6 +1,7 @@
 import logging
 import config
 from io import BytesIO
+from zipfile import ZipFile, ZIP_DEFLATED
 import json
 import triplets
 import time
@@ -47,6 +48,31 @@ class HandlerModelsFromOPDM:
         return opdm_objects, properties
 
 
+def get_profile_zips(message: bytes) -> list[BytesIO]:
+    """Return profiles as received if the message holds only zips with one deflated XML each, otherwise an empty list"""
+    profile_zips = []
+    try:
+        with ZipFile(BytesIO(message)) as message_zip:
+            for file_name in message_zip.namelist():
+                # Same file type checks as triplets.parser.find_all_xml
+                if ".xml" in file_name.lower() or ".rdf" in file_name.lower() or ".zip" not in file_name.lower():
+                    return []
+                profile_zip = BytesIO(message_zip.read(file_name))
+                with ZipFile(profile_zip) as profile_zip_object:
+                    profile_files = profile_zip_object.infolist()
+                    # One deflated XML as zip_xml would make it, readable with correct CRC as find_all_xml needs it
+                    if len(profile_files) != 1 or not profile_files[0].filename.lower().endswith(".xml") or profile_files[0].compress_type != ZIP_DEFLATED or profile_zip_object.testzip():
+                        return []
+                xml_file_name = profile_files[0].filename
+                profile_zip.name = xml_file_name.replace(f".{xml_file_name.split('.')[-1]}", ".zip")
+                profile_zips.append(profile_zip)
+    except Exception:
+        # A message that can't be read here goes through find_all_xml, which handles and logs it as before
+        return []
+
+    return profile_zips
+
+
 class HandlerModelsFromBytesIO:
 
     def __init__(self):
@@ -54,14 +80,17 @@ class HandlerModelsFromBytesIO:
 
     def handle(self, message: bytes, properties: object, **kwargs):
 
-        message_content = BytesIO(message)
-        message_content.name = 'unknown.zip'
-        rdfxml_files = triplets.parser.find_all_xml([message_content])
+        # Profiles already in form of zip(xml) are kept as received, any other message is repackaged as before
+        rdfzip_files = get_profile_zips(message)
+        if not rdfzip_files:
+            message_content = BytesIO(message)
+            message_content.name = 'unknown.zip'
+            rdfxml_files = triplets.parser.find_all_xml([message_content])
 
-        # Repackage to form of zip(xml)
-        rdfzip_files = []
-        for xml in rdfxml_files:
-            rdfzip_files.append(zip_xml(xml_file_object=xml))
+            # Repackage to form of zip(xml)
+            rdfzip_files = []
+            for xml in rdfxml_files:
+                rdfzip_files.append(zip_xml(xml_file_object=xml))
 
         # Create OPDM objects
         opdm_objects = create_opdm_objects(models=[rdfzip_files], metadata={"data-source": "PDN"})

@@ -6,7 +6,7 @@ import polars as pl
 import triplets
 from lxml import etree
 from emf.common.helpers.time import parse_datetime
-from emf.common.helpers.utils import get_xml_from_zip
+from emf.common.helpers.utils import get_xml_header_from_zip
 from emf.common.helpers.cgmes import get_metadata_from_rdfxml
 
 
@@ -213,7 +213,7 @@ def create_opdm_objects(models: list, metadata: dict | None = None, key_profile:
 
             # Build profile instance metadata
             opdm_profile = get_metadata_from_file_name(profile_instance.name)
-            opdm_profile.update(get_opdm_metadata_from_rdfxml(get_xml_from_zip(profile_instance)))
+            opdm_profile.update(get_opdm_metadata_from_rdfxml(get_xml_header_from_zip(profile_instance)))
             opdm_profile['pmd:fileName'] = profile_instance.name
             opdm_profile["pmd:content-reference"] = generate_opdm_object_content_reference_from_filename(
                 profile_instance.name)
