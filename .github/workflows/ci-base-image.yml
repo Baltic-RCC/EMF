@@ -20,12 +20,25 @@ jobs:
           username: ${{ vars.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Build and Push Base Image
+      - name: Build Base Image
         run: |
           docker build . \
             --file docker/Dockerfile \
             --target emfos-base \
             -t ${{ vars.DOCKER_USERNAME }}/emfos-base:${{ github.event.inputs.version }}
+
+      - name: Trivy gate (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ vars.DOCKER_USERNAME }}/emfos-base:${{ github.event.inputs.version }}
+          vuln-type: 'os,library'
+          format: 'table'
+          severity: 'CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Push Base Image
+        run: |
           docker push ${{ vars.DOCKER_USERNAME }}/emfos-base:${{ github.event.inputs.version }}
 
       - name: Conditionally push as latest

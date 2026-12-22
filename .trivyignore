@@ -1,0 +1,3 @@
+# Accepted Trivy findings (exceptions under the Secure Development Principles, section 14).
+# One CVE per line, each with a comment line above it:
+# <reason>, accepted by <name>, review by <YYYY-MM-DD>
