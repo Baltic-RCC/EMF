@@ -3,6 +3,7 @@ name = "emf"
 version = "1.10.0"
 description = "Open source tool for European Merging Function"
 readme = "README.md"
+license = "MPL-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "pandas",

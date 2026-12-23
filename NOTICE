@@ -1,0 +1,45 @@
+EMF: European Merging Function
+Copyright (c) Baltic RCC OÜ
+https://github.com/Baltic-RCC/EMF
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+This notice applies to the files of this repository, except the third-party
+files and code listed below and the licence texts in licenses/.
+
+
+Third-party files and code in this repository
+---------------------------------------------
+
+emf/common/integrations/rabbit.py (classes RMQConsumer and ReconnectingConsumer)
+
+  Adapted from the asynchronous consumer example of pika,
+  https://github.com/pika/pika/blob/1.3.2/examples/asynchronous_consumer_example.py
+  Copyright (c) 2009-2021, Tony Garnock-Jones, Gavin M. Roy, Pivotal Software, Inc and others.
+  BSD-3-Clause, full text under pika in licenses/THIRD_PARTY_LICENSES.txt.
+
+emf/common/schemas/QAR_v2.12.0.xsd
+
+  Schema of the ENTSO-E QAReport, version 2.12.0.
+  The file states no copyright or licence.
+
+config/cgm_worker/CGMES_v2_4_15_2014_08_07.json
+
+  ENTSO-E CGMES 2.4.15 schema of 7 August 2014, in JSON.
+  The file states no copyright or licence.
+
+
+Runtime dependencies
+--------------------
+
+The packages EMF installs are not part of this repository, but the Docker images
+contain them. They are listed in DEPENDENCY_LICENSES.md, with their licence texts
+in licenses/THIRD_PARTY_LICENSES.txt.
+
+The pypowsybl package also contains native libraries (OR-Tools, SuiteSparse KLU,
+SUNDIALS) whose licences it does not list.
+
+The saxonche package (SaxonC-HE) declares no licence. Saxonica publishes Saxon-HE
+under MPL-2.0, https://github.com/Saxonica/Saxon-HE
