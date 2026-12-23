@@ -309,7 +309,7 @@ wheels = [
 
 [[package]]
 name = "edx"
-version = "0.0.16"
+version = "0.0.17"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
@@ -317,9 +317,9 @@ dependencies = [
     { name = "urllib3" },
     { name = "zeep" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8f/35/87eeeeee86d8da9988faf99a77852dcb743c7b42408134dfa6a29bf0cefe/EDX-0.0.16.tar.gz", hash = "sha256:c48b98eb1e9c4343773631b436063c318c13948dda31b8f0691bcfa4052ae2c9", size = 20615, upload-time = "2024-01-03T08:07:16.679Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a5/65/d8f755c4effd09c8cfaf3560ce140ec9f21849c95a344621ba2d21b571d9/edx-0.0.17.tar.gz", hash = "sha256:3e9d686141f0364c847d35ea20bf945cea784bf341528a8eea302a27359b12dc", size = 21658, upload-time = "2025-12-07T12:41:32.107Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ff/4b/f7e4e3d0290cc7741877865fd8d9aaf1d18f8a1b1905477739f01043e69f/EDX-0.0.16-py3-none-any.whl", hash = "sha256:0a12bdf933c8f7ac63eb03e48b6a6442cda8ff9ae76b79eab57eb7ce36143d8a", size = 12521, upload-time = "2024-01-03T08:07:15.07Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/13/8c55155d109ea94542316168a0eb4325f20300d4587b5ee698ad72ea8a63/edx-0.0.17-py3-none-any.whl", hash = "sha256:54efc43a17ec9b30820638b2ab921396e30156810331838279bf91d5da02e70d", size = 6423, upload-time = "2025-12-07T12:41:31.364Z" },
 ]
 
 [[package]]
@@ -358,7 +358,6 @@ dependencies = [
     { name = "elasticsearch" },
     { name = "lxml" },
     { name = "minio" },
-    { name = "ndjson" },
     { name = "numpy" },
     { name = "opdm-api" },
     { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
@@ -388,7 +387,6 @@ requires-dist = [
     { name = "elasticsearch", specifier = "==8.15.0" },
     { name = "lxml" },
     { name = "minio" },
-    { name = "ndjson" },
     { name = "numpy" },
     { name = "opdm-api" },
     { name = "pandas" },
@@ -536,15 +534,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/9e/68/86a1cef80396e6a35a6fc4fafee5d28578c1a137bddd3ca2aa86f9b26a22/minio-7.2.15.tar.gz", hash = "sha256:5247df5d4dca7bfa4c9b20093acd5ad43e82d8710ceb059d79c6eea970f49f79", size = 138040, upload-time = "2025-01-19T08:57:26.626Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fb/6f/3690028e846fe432bfa5ba724a0dc37ec9c914965b7733e19d8ca2c4c48d/minio-7.2.15-py3-none-any.whl", hash = "sha256:c06ef7a43e5d67107067f77b6c07ebdd68733e5aa7eed03076472410ca19d876", size = 95075, upload-time = "2025-01-19T08:57:24.169Z" },
-]
-
-[[package]]
-name = "ndjson"
-version = "0.3.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b4/d5/209b6ca94566f9c94c0ec41cee1681c0a3b92a306a84a9b0fcd662088dc3/ndjson-0.3.1.tar.gz", hash = "sha256:bf9746cb6bb1cb53d172cda7f154c07c786d665ff28341e4e689b796b229e5d6", size = 6448, upload-time = "2020-02-25T05:01:07.873Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/70/c9/04ba0056011ba96a58163ebfd666d8385300bd12da1afe661a5a147758d7/ndjson-0.3.1-py2.py3-none-any.whl", hash = "sha256:839c22275e6baa3040077b83c005ac24199b94973309a8a1809be962c753a410", size = 5305, upload-time = "2020-02-25T05:01:06.39Z" },
 ]
 
 [[package]]

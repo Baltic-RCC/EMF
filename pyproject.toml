@@ -14,7 +14,6 @@ dependencies = [
     "edx",
     "opdm-api",
     "triplets>=0.2.0",
-    "ndjson",
     "elasticsearch==8.15.0",
     "minio",
     "pytz",
