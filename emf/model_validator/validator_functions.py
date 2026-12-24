@@ -272,7 +272,7 @@ def get_sum_of_loads(models_as_triplets, parameter_name: str = 'ConformLoad'):
         ids_of_type = models_pl.filter(
             (pl.col('KEY') == 'Type') & (pl.col('VALUE') == parameter_name)
         ).select('ID')
-        input_data_pl = models_pl.join(ids_of_type, on='ID', how='inner')
+        input_data_pl = models_pl.join(ids_of_type, on='ID', how='semi')
     else:
         input_data_pl = models_pl
 
