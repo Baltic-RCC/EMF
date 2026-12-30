@@ -1,6 +1,17 @@
 # EMF
-Repository for Open Source EMF implementation proof of concept
+Open-source implementation of the ENTSO-E European Merging Function (EMF): validates the individual grid models (IGM) of the TSOs and merges them into common grid models (CGM).
 
+# Install and run
+Python 3.11, dependencies are pinned in `uv.lock`:
+
+    uv sync
+    uv run pytest
+
+The workers need RabbitMQ, Elasticsearch and MinIO. Settings are in `config/`; an environment variable with a key's name overrides the key, and credentials are set only that way. Start a worker from the repository root:
+
+    uv run python -m emf.model_merger.worker
+
+Docker images of the workers are on Docker Hub as `balticrcc/emfos-<worker>`, for example `balticrcc/emfos-model-merger`.
 
 # Business Process
 ## Overview
@@ -25,8 +36,6 @@ If IGM is deemed unusable:
 
 IGM replacement logic is defined in EMF requirements document.
 
-_TODO - That logic should be put to a configuration file._
-
 ## CGM creation
 
 Purpose is to create one electrical grid model from all available models for a given Scenario Time
@@ -46,10 +55,6 @@ Purpose is to create one electrical grid model from all available models for a g
  - Run fist LoadFlow
  - Continue Scaling Loads until desired mismatch achieved
 
-
-- _TODO: copy from EMF dock the exact process_
-- _TODO: describe when to use relaxed PF settings_
-
 [Load Flow Settings](https://energy.referencedata.eu/PowerFlowSettings/)
 
 
@@ -57,8 +62,6 @@ Purpose is to create one electrical grid model from all available models for a g
  - EMF Requirements
  - EMF Assessment
  - Quality of Datasets
-
-_TODO: add links_
 
 
 # Logical Components
@@ -74,8 +77,6 @@ _TODO: add links_
  - Store and Edit Time Frame configurations
 
 ### Process configuration 
-
-- _TODO: add description tables_
 
 [Load Flow Settings](https://energy.referencedata.eu/PowerFlowSettings/)
 
@@ -102,12 +103,6 @@ _TODO: add links_
 
 ### Task Format
 
-- _TODO: Add LF settings_
-- _TODO: Add Reference Schedule_
-- _TODO: Should replacement logic be linked here as well?_
-- _TODO: Add description of the format and schema_
-- _TODO: Add Validation task example_
-
 [Merge Task Example](examples/merge_task_example.json)
 
 [Task Schema](emf/common/schemas/task.jsonld)
@@ -122,11 +117,11 @@ This system consists of two separate but integrates systems
  - Metadata Storage: 
    - Store all extracted metadata about Models
    - Store reference to original data stored in Object Storage
-   - Store reference schedules as searchable documents per each timestamp in timeseries _TODO - Add example_
-   - ELK stack is planned to be used
+   - Store reference schedules as searchable documents per each timestamp in timeseries
+   - ELK stack is used
  - Object Storage: 
    - Store all original data (Reference Schedules and Models)
-   - MinIO is planned to be used (any S3 compatible storage is suitable)
+   - MinIO is used (any S3 compatible storage is suitable)
 
 ## Service Bus
 
@@ -159,7 +154,6 @@ Integration between message bus and OPDM. This integration is needed to:
 
 
 # Technology Stack
-## POC
  - Language: Python 3.11
  - LoadFlow Engine: [PyPowSyBl](https://github.com/powsybl/pypowsybl)
  - Object Storage: [MinIO](https://min.io/)
@@ -169,5 +163,3 @@ Integration between message bus and OPDM. This integration is needed to:
  - Process Configurator: GIT
  - Process Scheduler: [Jenkins](https://www.jenkins.io/) and custom scripts
  - Task Manager: [ELK](https://www.elastic.co/industries) and custom scripts
-## Target
-- _TODO_
