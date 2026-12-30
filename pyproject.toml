@@ -22,7 +22,7 @@ dependencies = [
     "pika",
     "saxonche",
     "croniter",
-    "pyarrow>=25.0.1,<26",
+    "pyarrow>=26.0.1,<27",
 ]
 
 [dependency-groups]
