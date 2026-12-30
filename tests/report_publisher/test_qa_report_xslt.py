@@ -62,7 +62,7 @@ def test_old_xslt_output_is_valid_qar(saxonpy_api, sample):
 @pytest.mark.parametrize("sample, quality_indicator, violations", [
     pytest.param(PASSED_REPORT, "Plausible", [], id="passed"),
     pytest.param(FAILED_REPORT, "Substituted",
-                 [("IGMConvergence", "MSG 52. ERROR: IGM for http://www.apg.at/OperationalPlanning did not converge.")], id="failed"),
+                 [("IGMConvergence", "MSG 52. ERROR: IGM for http://www.example.com/OperationalPlanning did not converge.")], id="failed"),
 ])
 def test_old_xslt_quality_indicator_follows_load_flow_convergence(saxonpy_api, sample, quality_indicator, violations):
     igm = etree.fromstring(saxonpy_api.xslt30_convert(str(sample), str(OLD_XSL))).find(f"{QAR}IGM")
@@ -76,7 +76,7 @@ def test_old_xslt_quality_indicator_follows_load_flow_convergence(saxonpy_api, s
 def test_old_xslt_fills_tso_from_model_part_reference(saxonpy_api):
     qa_report = saxonpy_api.xslt30_convert(str(FAILED_REPORT), str(OLD_XSL))
 
-    assert etree.fromstring(qa_report).find(f"{QAR}IGM").get("tso") == "APG"
+    assert etree.fromstring(qa_report).find(f"{QAR}IGM").get("tso") == "TSO1"
 
 
 @pytest.mark.parametrize("source, stylesheet", [
