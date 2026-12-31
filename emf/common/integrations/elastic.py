@@ -1,6 +1,5 @@
 import datetime
 import requests
-import ndjson
 import logging
 import pandas as pd
 import json
@@ -168,7 +167,7 @@ class Elastic:
                 logger.debug(f"Sending batch ({batch}-{batch + batch_size})/{len(json_message_list)} to {url}")
             headers = {"Authorization": f"ApiKey {api_key}", "Content-Type": "application/x-ndjson"}
             response = requests.post(url=url,
-                                     data=(ndjson.dumps(json_message_list[batch:batch + batch_size]) + "\n").encode(),
+                                     data=("\n".join(map(json.dumps, json_message_list[batch:batch + batch_size])) + "\n").encode(),
                                      timeout=None,
                                      headers=headers,
                                      verify=ssl_verify)
