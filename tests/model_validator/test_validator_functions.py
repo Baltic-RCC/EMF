@@ -294,6 +294,12 @@ def test_sum_of_loads_counts_only_positive_active_power_of_given_type(loads, loa
     assert get_sum_of_loads(loads, parameter_name=load_type) == pytest.approx(expected)
 
 
+def test_load_in_eq_and_ssh_is_counted_once(make_triplets):
+    data = make_triplets([("c1", "Type", "ConformLoad")] + load("c1", "ConformLoad", 10.0))
+
+    assert get_sum_of_loads(data) == pytest.approx(10.0)
+
+
 # ---------------------------------------------------------------- Danish regions
 
 DK2_EIC = "10YDK-2--------M"
